@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+wandb/
+outputs/cache/
+eda/wsi_features/
+*.h5
+*.tif
+*.part

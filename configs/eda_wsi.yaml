@@ -1,0 +1,15 @@
+wandb_project: camelyon16-mil
+slides: [normal_042, normal_108, tumor_058, tumor_065, tumor_091]
+slide_dir: /tmp/camelyon16
+out_dir: eda
+features_dir: eda/wsi_features
+delete_slides: false
+encoders: [resnet50, uni]
+mask_downsample: 32
+min_tissue: 0.25
+tumour_threshold: 0.5
+magnifications: [1.25, 5, 10, 20, 40]
+batch_size: 128
+num_workers: 4
+max_tumour_per_slide: 3000
+max_normal_per_slide: 1500

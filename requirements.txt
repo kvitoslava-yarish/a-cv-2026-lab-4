@@ -1,0 +1,10 @@
+lightning>=2.2
+wandb
+h5py
+pyyaml
+pandas
+scipy
+scikit-learn
+matplotlib
+umap-learn
+tqdm

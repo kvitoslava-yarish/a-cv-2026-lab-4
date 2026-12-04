@@ -1,0 +1,37 @@
+wandb:
+  project: camelyon16-mil
+
+output_dir: outputs/baselines
+cache_dir: outputs/cache
+folds_path: data/folds.csv
+n_folds: 5
+folds_seed: 42
+seeds: [0, 1, 2]
+encoders: [resnet50, uni]
+
+lr:
+  epochs: 300
+  lr: 0.01
+  weight_decay: 0.01
+
+rf:
+  n_estimators: 500
+  max_features: sqrt
+  min_samples_leaf: 1
+
+experiments:
+  - name: mean_lr
+    pooling: mean
+    head: lr
+  - name: max_lr
+    pooling: max
+    head: lr
+  - name: meanmax_lr
+    pooling: meanmax
+    head: lr
+  - name: max_rf
+    pooling: max
+    head: rf
+  - name: random
+    head: random
+    encoders: [none]

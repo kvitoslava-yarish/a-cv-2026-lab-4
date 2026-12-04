@@ -1,0 +1,6 @@
+openslide-python
+openslide-bin
+timm>=0.9.8
+huggingface_hub
+opencv-python-headless
+requests
