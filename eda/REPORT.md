@@ -1,7 +1,7 @@
 # EDA and baselines report
 
 > Status: the competition EDA, the ResNet-50 WSI EDA and all baselines are done (Kaggle run of 2026-12-04).
-> Still pending: the UNI part of the WSI EDA (the gated Hugging Face model returned 401) and the public LB scores.
+> Still pending: the UNI part of the WSI EDA (the gated Hugging Face model returned 401) and public LB scores for 5 of the 9 submissions.
 
 ## 1. Data
 
@@ -209,12 +209,20 @@ Findings:
 
 | submission | CV AUC | OOF AUC | public AUC |
 |---|---|---|---|
-| uni_meanmax_lr | 0.872 ± 0.061 | 0.867 | TBD |
-| uni_max_lr | 0.861 ± 0.055 | 0.861 | TBD |
+| uni_meanmax_lr | 0.872 ± 0.061 | 0.867 | 0.901 |
+| uni_max_lr | 0.861 ± 0.055 | 0.861 | 0.880 |
 | uni_max_rf | 0.831 ± 0.039 | 0.830 | TBD |
 | uni_mean_lr | 0.810 ± 0.062 | 0.810 | TBD |
-| resnet50_mean_lr | 0.796 ± 0.048 | 0.791 | TBD |
+| resnet50_mean_lr | 0.796 ± 0.048 | 0.791 | 0.738 |
 | resnet50_max_rf | 0.793 ± 0.051 | 0.791 | TBD |
 | resnet50_meanmax_lr | 0.785 ± 0.062 | 0.789 | TBD |
 | resnet50_max_lr | 0.781 ± 0.066 | 0.785 | TBD |
-| random | 0.506 ± 0.066 | 0.518 | TBD |
+| random | 0.506 ± 0.066 | 0.518 | 0.443 |
+
+With 4 submissions so far, the public AUC keeps the CV ranking exactly (Spearman 1.0, Pearson 0.99).
+- The two UNI models score about 0.02–0.03 *above* CV on public.
+- ResNet-50 mean LR scores 0.06 *below* CV.
+- Random scores 0.44.
+
+All differences are within the ±0.05 noise of a 38-slide public set. The ResNet-50 drop fits its higher sensitivity to the shifted Utrecht test slides, but 4 points cannot show it.
+

@@ -9,6 +9,7 @@ from lightning.pytorch.loggers import WandbLogger
 from src.data import load_tables, make_folds, pooled_features
 from src.heads import HEADS
 from src.metrics import compute_metrics
+from src.results import save_outputs, summarize
 from src.utils import df_to_md, load_config, track_resources, wandb_login
 
 
@@ -45,42 +46,9 @@ def run_experiment(exp, encoder, x, x_test, train, test, cfg, out_dir):
         oof_frames.append(pd.DataFrame({"slide_id": train.slide_id, "label": y, "center": center, "fold": fold, "seed": seed, "pred": oof}))
         test_frames.append(pd.DataFrame({"slide_id": test.slide_id, "seed": seed, "pred": p_test}))
 
-    exp_dir = out_dir / encoder / exp["name"]
-    exp_dir.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(fold_rows).to_csv(exp_dir / "fold_metrics.csv", index=False)
-    pd.concat(oof_frames).to_csv(exp_dir / "oof.csv", index=False)
-    test_preds = pd.concat(test_frames)
-    test_preds.to_csv(exp_dir / "test_preds.csv", index=False)
     agg = "first" if head == "random" else "mean"
-    sub = test_preds.groupby("slide_id", as_index=False).pred.agg(agg).rename(columns={"pred": "target"})
-    sub_dir = out_dir.parent / "submissions"
-    sub_dir.mkdir(parents=True, exist_ok=True)
     sub_name = exp["name"] if encoder == "none" else f"{encoder}_{exp['name']}"
-    test[["slide_id"]].merge(sub, on="slide_id").to_csv(sub_dir / f"{sub_name}.csv", index=False)
-
-
-def summarize(out_dir):
-    rows = []
-    for path in sorted(out_dir.glob("*/*/fold_metrics.csv")):
-        fm, oof = pd.read_csv(path), pd.read_csv(path.parent / "oof.csv")
-        avg = oof.groupby(["slide_id", "label", "center"], as_index=False).pred.mean()
-        oof_m = compute_metrics(avg.label, avg.pred, avg.center)
-        metric_cols = [c for c in fm.columns if c not in ("encoder", "method", "seed", "fold", "time_s", "peak_rss_mb", "peak_gpu_mb")]
-        rows.append({
-            "encoder": fm.encoder[0],
-            "method": fm.method[0],
-            "auc_mean": fm.auc.mean(),
-            "auc_std_folds": fm.auc.std(),
-            "auc_std_seeds": fm.groupby("seed").auc.mean().std(),
-            **{c: fm[c].mean() for c in metric_cols if c != "auc"},
-            "oof_auc": oof_m["auc"],
-            "fit_time_s": fm.time_s.mean(),
-            "peak_rss_mb": fm.peak_rss_mb.max(),
-        })
-    summary = pd.DataFrame(rows).sort_values(["encoder", "auc_mean"], ascending=[True, False])
-    summary.to_csv(out_dir / "summary.csv", index=False)
-    (out_dir / "summary.md").write_text(df_to_md(summary))
-    return summary
+    save_outputs(out_dir / encoder / exp["name"], out_dir.parent / "submissions" / f"{sub_name}.csv", fold_rows, oof_frames, test_frames, test, agg)
 
 
 def main():

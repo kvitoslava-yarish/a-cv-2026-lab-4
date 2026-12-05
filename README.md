@@ -5,10 +5,13 @@ Slide-level metastasis classification from frozen ResNet-50 / UNI patch features
 ## Layout
 
 ```
-configs/            experiment configs (baselines.yaml, eda_wsi.yaml)
-src/                data loading, folds, metrics, Lightning models, heads
+configs/            experiment configs (baselines.yaml, mil.yaml, eda_wsi.yaml)
+src/                data loading, folds, metrics, results, Lightning modules
+src/models/mil.py   MIL models (gated ABMIL, DTFD-MIL), registered in src/models/__init__.py
 eda/                competition EDA, WSI EDA, figures, results, REPORT.md
+analysis/           MIL analysis: curves, heat-maps, errors, attention stability, EDA slides, CV vs public
 train_baselines.py  pooling baselines on fixed folds -> OOF/fold CSVs + submissions
+train_mil.py        MIL methods on fixed folds -> OOF/fold CSVs, logs, attention, checkpoints + submissions
 data/folds.csv      fixed stratified (label x center) 5-fold split, created on first run
 outputs/            per-run CSVs, summaries, submissions
 ```
@@ -37,11 +40,29 @@ WSI EDA (GPU + Internet on, downloads 5 original **training** slides, ~4.5 GB):
 !python -m eda.wsi_eda --config configs/eda_wsi.yaml
 ```
 
+MIL methods (GPU). Bags are held in RAM as float16, one encoder at a time (~6 GB for 3M patches).
+
+```bash
+!python train_mil.py --config configs/mil.yaml --exp abmil dtfd
+!python train_mil.py --config configs/mil.yaml --exp abmil_nogate dtfd_afs dtfd_maxs dtfd_random dtfd_m8
+!python -m analysis.mil_analysis --config configs/mil.yaml
+```
+
+The second line runs the ablations (UNI only). The analysis uses the EDA slide features in `eda/wsi_features` if they are there,
+and `outputs/public_scores.csv` (fill in public AUCs by hand) for the CV-vs-public plot.
+
 Collect the results:
 
 ```bash
-!zip -qr results.zip data/folds.csv eda/figures eda/results outputs/baselines outputs/submissions
+!zip -qr results.zip data/folds.csv eda/figures eda/results outputs/baselines outputs/mil outputs/submissions -x "*.pt" "*.h5"
 ```
+
+## Adding a MIL method
+
+Write an `nn.Module` subclass of `MILModel` in `src/models/` whose `forward(x)` takes one bag `(n_patches, dim)` and returns
+`{"logit": scalar, "attn": (n_patches,)}` (plus any extra per-patch maps). Override `loss(out, y)` if the method needs extra terms
+(return a dict with `loss` and any parts to log). Register it in `MIL_MODELS` and add an experiment to `configs/mil.yaml`.
+Folds, seeds, training budget, logging and all outputs are then shared.
 
 ## Outputs
 
@@ -49,4 +70,10 @@ Collect the results:
 - `outputs/baselines/<encoder>/<method>/oof.csv`: OOF predictions per seed
 - `outputs/baselines/summary.{csv,md}`: encoder x method table
 - `outputs/submissions/<encoder>_<method>.csv`: test predictions averaged over folds and seeds
-- W&B project `camelyon16-mil`: per-fold train/val loss and AUC curves, fold tables, EDA figures
+- `outputs/mil/<encoder>/<method>/`: the same CSVs, plus `oof.csv` with attention entropy and max per slide,
+  `logs/seed*_fold*/version_0/metrics.csv` (train/val loss and AUC, val attention entropy per epoch),
+  `attention/seed*_fold*.h5` (final attention and instance probabilities for the val slides, attention snapshots at `attn_epochs`),
+  `checkpoints/seed*_fold*.pt`
+- `outputs/mil/summary.{csv,md}`: encoder x method table with CV AUC, complementary metrics, time and memory
+- `outputs/mil/analysis/`: analysis.md and figures
+- W&B project `camelyon16-mil`: per-fold train/val loss and AUC curves, fold tables, EDA and analysis figures

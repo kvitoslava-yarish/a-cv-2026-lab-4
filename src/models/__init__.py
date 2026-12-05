@@ -1,3 +1,6 @@
 from .linear import LogisticRegression
+from .mil import ABMIL, DTFD
 
-__all__ = ["LogisticRegression"]
+MIL_MODELS = {"abmil": ABMIL, "dtfd": DTFD}
+
+__all__ = ["LogisticRegression", "ABMIL", "DTFD", "MIL_MODELS"]
