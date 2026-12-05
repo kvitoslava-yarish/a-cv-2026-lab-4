@@ -15,21 +15,48 @@ def load_tables(root=None):
     return train, test
 
 
-def make_folds(train, n_folds, seed, path):
+def make_folds(train, n_folds, n_repeats, seed, path):
+    """Fixed stratified (label x center) K-fold split, repeated n_repeats times.
+
+    Repeat r shuffles with seed + r, so repeat 0 is the original single split.
+    The split is written once to `path` and read back on every later run.
+    """
     path = Path(path)
+    cols = [f"fold_r{r}" for r in range(n_repeats)]
     if path.exists():
         folds = pd.read_csv(path)
-        if set(folds.slide_id) == set(train.slide_id) and folds.fold.nunique() == n_folds:
-            return train.merge(folds[["slide_id", "fold"]], on="slide_id")
+        if (
+            set(folds.slide_id) == set(train.slide_id)
+            and set(cols) <= set(folds.columns)
+            and all(folds[c].nunique() == n_folds for c in cols)
+        ):
+            return train.merge(folds[["slide_id", *cols]], on="slide_id")
     df = train.sort_values("slide_id").reset_index(drop=True)
     strata = df.label.astype(str) + "_" + df.center.astype(str)
-    df["fold"] = -1
-    skf = StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=seed)
-    for k, (_, idx) in enumerate(skf.split(df, strata)):
-        df.loc[idx, "fold"] = k
+    for r, col in enumerate(cols):
+        df[col] = -1
+        skf = StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=seed + r)
+        for k, (_, idx) in enumerate(skf.split(df, strata)):
+            df.loc[idx, col] = k
     path.parent.mkdir(parents=True, exist_ok=True)
-    df[["slide_id", "label", "center", "fold"]].to_csv(path, index=False)
-    return df
+    df[["slide_id", "label", "center", *cols]].to_csv(path, index=False)
+    return train.merge(df[["slide_id", *cols]], on="slide_id")
+
+
+def make_splits(train, n_repeats, loco=False):
+    """List of (scheme, repeat, fold, val_mask).
+
+    - "cv": every repeat x fold of the fixed folds; test predictions come only from these.
+    - "loco": leave one center out, train on one center and validate on the other
+      (fold = the held-out center). A stress test for the scanner/stain shift that CV cannot see.
+    """
+    splits = []
+    for r in range(n_repeats):
+        col = train[f"fold_r{r}"].values
+        splits += [("cv", r, int(k), col == k) for k in np.unique(col)]
+    if loco:
+        splits += [("loco", 0, int(c), train.center.values == c) for c in np.unique(train.center)]
+    return splits
 
 
 def read_bag(f, slide_id):

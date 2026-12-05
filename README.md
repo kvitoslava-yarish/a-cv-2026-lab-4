@@ -8,8 +8,8 @@ Slide-level metastasis classification from frozen ResNet-50 / UNI patch features
 configs/            experiment configs (baselines.yaml, eda_wsi.yaml)
 src/                data loading, folds, metrics, Lightning models, heads
 eda/                competition EDA, WSI EDA, figures, results, REPORT.md
-train_baselines.py  pooling baselines on fixed folds -> OOF/fold CSVs + submissions
-data/folds.csv      fixed stratified (label x center) 5-fold split, created on first run
+train_baselines.py  pooling baselines on fixed folds -> OOF/fold CSVs, comparisons, submissions
+data/folds.csv      fixed stratified (label x center) 3 x 5-fold split (fold_r0..fold_r2), created on first run
 outputs/            per-run CSVs, summaries, submissions
 ```
 
@@ -45,8 +45,9 @@ Collect the results:
 
 ## Outputs
 
-- `outputs/baselines/<encoder>/<method>/fold_metrics.csv`: per seed and fold: AUC, AP, sens@spec95, balanced acc, F1, Brier, per-center AUC, time, memory
-- `outputs/baselines/<encoder>/<method>/oof.csv`: OOF predictions per seed
+- `outputs/baselines/<encoder>/<method>/fold_metrics.csv`: per seed, scheme (`cv` or `loco`), repeat and fold: AUC, AP, sens@spec95, balanced acc, F1, Brier, per-center AUC, time, memory. For `loco`, the fold is the held-out center.
+- `outputs/baselines/<encoder>/<method>/oof.csv`: OOF predictions per seed, scheme and repeat
 - `outputs/baselines/summary.{csv,md}`: encoder x method table
-- `outputs/submissions/<encoder>_<method>.csv`: test predictions averaged over folds and seeds
+- `outputs/baselines/comparison.{csv,md}`: paired comparisons against the best method and UNI vs ResNet-50: corrected t-test over splits, paired bootstrap CI over slides for CV and LOCO
+- `outputs/submissions/<encoder>_<method>.csv`: test predictions averaged over CV repeats, folds and seeds
 - W&B project `camelyon16-mil`: per-fold train/val loss and AUC curves, fold tables, EDA figures

@@ -6,16 +6,18 @@ import pandas as pd
 import wandb
 from lightning.pytorch.loggers import WandbLogger
 
-from src.data import load_tables, make_folds, pooled_features
+from src.data import load_tables, make_folds, make_splits, pooled_features
+from src.evaluation import comparison_table, summarize_run
 from src.heads import HEADS
 from src.metrics import compute_metrics
 from src.utils import df_to_md, load_config, track_resources, wandb_login
 
 
-def run_experiment(exp, encoder, x, x_test, train, test, cfg, out_dir):
-    y, center, fold = train.label.values, train.center.values, train.fold.values
-    head, n_folds = exp["head"], cfg["n_folds"]
+def run_experiment(exp, encoder, x, x_test, train, test, splits, cfg, out_dir):
+    y, center = train.label.values, train.center.values
+    head = exp["head"]
     fit, head_cfg = HEADS[head], cfg.get(head, {})
+    n_cv = sum(scheme == "cv" for scheme, *_ in splits)
     fold_rows, oof_frames, test_frames = [], [], []
     for seed in cfg["seeds"]:
         run = wandb.init(
@@ -23,26 +25,35 @@ def run_experiment(exp, encoder, x, x_test, train, test, cfg, out_dir):
             group=f"baselines/{encoder}-{exp['name']}",
             name=f"{encoder}-{exp['name']}-s{seed}",
             job_type="baseline",
-            config={"encoder": encoder, "seed": seed, "n_folds": n_folds, **exp, head: head_cfg},
+            config={"encoder": encoder, "seed": seed, "n_folds": cfg["n_folds"], "n_repeats": cfg["n_repeats"], **exp, head: head_cfg},
         )
-        oof, p_test, rows = np.zeros(len(train)), np.zeros(len(test)), []
-        for k in range(n_folds):
-            tr, va = fold != k, fold == k
-            logger = WandbLogger(experiment=run, prefix=f"fold{k}") if head == "lr" else None
+        oof, p_test, rows = {}, np.zeros(len(test)), []
+        for scheme, r, k, va in splits:
+            tr = ~va
+            logger = WandbLogger(experiment=run, prefix=f"{scheme}_r{r}_f{k}") if head == "lr" else None
             with track_resources() as res:
                 p_va, p_te = fit(x[tr], y[tr], x[va], y[va], x_test, head_cfg, seed, logger)
-            oof[va] = p_va
-            p_test += p_te / n_folds
+            oof.setdefault((scheme, r), np.full(len(train), np.nan))[va] = p_va
+            if scheme == "cv":
+                p_test += p_te / n_cv
             m = compute_metrics(y[va], p_va, center[va])
-            rows.append({"encoder": encoder, "method": exp["name"], "seed": seed, "fold": k, **m, **res})
-            print(f"{encoder} {exp['name']} seed={seed} fold={k} auc={m['auc']:.4f}")
+            rows.append({"encoder": encoder, "method": exp["name"], "seed": seed, "scheme": scheme, "repeat": r, "fold": k, **m, **res})
+            print(f"{encoder} {exp['name']} seed={seed} {scheme} r={r} fold={k} auc={m['auc']:.4f}")
         seed_df = pd.DataFrame(rows)
-        run.summary.update({f"oof/{k}": v for k, v in compute_metrics(y, oof, center).items()})
-        run.summary.update({"cv_auc_mean": seed_df.auc.mean(), "cv_auc_std": seed_df.auc.std(), "train_time_s": seed_df.time_s.sum()})
+        cv_df, loco_df = seed_df[seed_df.scheme == "cv"], seed_df[seed_df.scheme == "loco"]
+        run.summary.update({"cv_auc_mean": cv_df.auc.mean(), "cv_auc_std": cv_df.auc.std(), "train_time_s": seed_df.time_s.sum()})
+        run.summary.update({f"loco_auc_val_c{c}": a for c, a in zip(loco_df.fold, loco_df.auc)})
+        for (scheme, r), p in oof.items():
+            if scheme == "cv":
+                run.summary.update({f"oof_r{r}/{k}": v for k, v in compute_metrics(y, p, center).items()})
+            fold = train[f"fold_r{r}"].values if scheme == "cv" else center
+            oof_frames.append(pd.DataFrame({
+                "slide_id": train.slide_id, "label": y, "center": center,
+                "scheme": scheme, "repeat": r, "fold": fold, "seed": seed, "pred": p,
+            }))
         run.log({"fold_metrics": wandb.Table(dataframe=seed_df)})
         run.finish()
         fold_rows += rows
-        oof_frames.append(pd.DataFrame({"slide_id": train.slide_id, "label": y, "center": center, "fold": fold, "seed": seed, "pred": oof}))
         test_frames.append(pd.DataFrame({"slide_id": test.slide_id, "seed": seed, "pred": p_test}))
 
     exp_dir = out_dir / encoder / exp["name"]
@@ -59,28 +70,18 @@ def run_experiment(exp, encoder, x, x_test, train, test, cfg, out_dir):
     test[["slide_id"]].merge(sub, on="slide_id").to_csv(sub_dir / f"{sub_name}.csv", index=False)
 
 
-def summarize(out_dir):
-    rows = []
+def summarize(out_dir, n_boot=2000):
+    runs = {}
     for path in sorted(out_dir.glob("*/*/fold_metrics.csv")):
-        fm, oof = pd.read_csv(path), pd.read_csv(path.parent / "oof.csv")
-        avg = oof.groupby(["slide_id", "label", "center"], as_index=False).pred.mean()
-        oof_m = compute_metrics(avg.label, avg.pred, avg.center)
-        metric_cols = [c for c in fm.columns if c not in ("encoder", "method", "seed", "fold", "time_s", "peak_rss_mb", "peak_gpu_mb")]
-        rows.append({
-            "encoder": fm.encoder[0],
-            "method": fm.method[0],
-            "auc_mean": fm.auc.mean(),
-            "auc_std_folds": fm.auc.std(),
-            "auc_std_seeds": fm.groupby("seed").auc.mean().std(),
-            **{c: fm[c].mean() for c in metric_cols if c != "auc"},
-            "oof_auc": oof_m["auc"],
-            "fit_time_s": fm.time_s.mean(),
-            "peak_rss_mb": fm.peak_rss_mb.max(),
-        })
-    summary = pd.DataFrame(rows).sort_values(["encoder", "auc_mean"], ascending=[True, False])
+        runs[f"{path.parent.parent.name}/{path.parent.name}"] = (pd.read_csv(path), pd.read_csv(path.parent / "oof.csv"))
+    summary = pd.DataFrame([summarize_run(fm, oof) for fm, oof in runs.values()])
+    summary = summary.sort_values(["encoder", "auc_mean"], ascending=[True, False])
     summary.to_csv(out_dir / "summary.csv", index=False)
     (out_dir / "summary.md").write_text(df_to_md(summary))
-    return summary
+    comparison = comparison_table(runs, summary, n_boot)
+    comparison.to_csv(out_dir / "comparison.csv", index=False)
+    (out_dir / "comparison.md").write_text(df_to_md(comparison))
+    return summary, comparison
 
 
 def main():
@@ -95,7 +96,9 @@ def main():
     wandb_login()
     out_dir = Path(cfg["output_dir"])
     train, test = load_tables(args.data_root)
-    train = make_folds(train, cfg["n_folds"], cfg["folds_seed"], cfg["folds_path"])
+    cfg.setdefault("n_repeats", 1)
+    train = make_folds(train, cfg["n_folds"], cfg["n_repeats"], cfg["folds_seed"], cfg["folds_path"])
+    splits = make_splits(train, cfg["n_repeats"], cfg.get("loco", False))
     ids = list(train.slide_id) + list(test.slide_id)
 
     for exp in cfg["experiments"]:
@@ -110,12 +113,13 @@ def main():
             else:
                 feats = pooled_features(encoder, ids, cfg["cache_dir"], args.data_root)[exp["pooling"]]
                 x, x_test = feats[: len(train)], feats[len(train):]
-            run_experiment(exp, encoder, x, x_test, train, test, cfg, out_dir)
+            run_experiment(exp, encoder, x, x_test, train, test, splits, cfg, out_dir)
 
-    summary = summarize(out_dir)
+    summary, comparison = summarize(out_dir)
     print(df_to_md(summary))
+    print(df_to_md(comparison))
     run = wandb.init(project=cfg["wandb"]["project"], name="baselines-summary", job_type="summary")
-    run.log({"summary": wandb.Table(dataframe=summary)})
+    run.log({"summary": wandb.Table(dataframe=summary), "comparison": wandb.Table(dataframe=comparison)})
     run.finish()
 
 
