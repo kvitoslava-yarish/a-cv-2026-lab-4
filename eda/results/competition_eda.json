@@ -1,0 +1,121 @@
+{
+  "n_train": 270,
+  "n_test": 129,
+  "label_balance": [
+    {
+      "center": "Radboud",
+      "normal": 100,
+      "tumour": 71,
+      "total": 171,
+      "tumour_rate": 0.4152046783625731,
+      "test_slides": 74
+    },
+    {
+      "center": "Utrecht",
+      "normal": 59,
+      "tumour": 40,
+      "total": 99,
+      "tumour_rate": 0.40404040404040403,
+      "test_slides": 55
+    }
+  ],
+  "bag_size_stats": [
+    {
+      "split": "test",
+      "group": "test",
+      "center_name": "Radboud",
+      "count": 74.0,
+      "mean": 5674.945945945946,
+      "median": 4716.5,
+      "min": 1243.0,
+      "max": 16262.0
+    },
+    {
+      "split": "test",
+      "group": "test",
+      "center_name": "Utrecht",
+      "count": 55.0,
+      "mean": 10749.018181818183,
+      "median": 9798.0,
+      "min": 1849.0,
+      "max": 34960.0
+    },
+    {
+      "split": "train",
+      "group": "normal",
+      "center_name": "Radboud",
+      "count": 100.0,
+      "mean": 5580.13,
+      "median": 4806.5,
+      "min": 136.0,
+      "max": 20981.0
+    },
+    {
+      "split": "train",
+      "group": "normal",
+      "center_name": "Utrecht",
+      "count": 59.0,
+      "mean": 9062.440677966102,
+      "median": 9003.0,
+      "min": 1235.0,
+      "max": 20760.0
+    },
+    {
+      "split": "train",
+      "group": "tumour",
+      "center_name": "Radboud",
+      "count": 71.0,
+      "mean": 7617.422535211268,
+      "median": 7373.0,
+      "min": 1561.0,
+      "max": 21281.0
+    },
+    {
+      "split": "train",
+      "group": "tumour",
+      "center_name": "Utrecht",
+      "count": 40.0,
+      "mean": 9812.075,
+      "median": 9334.5,
+      "min": 3422.0,
+      "max": 27011.0
+    }
+  ],
+  "bag_size_auc": [
+    {
+      "subset": "all",
+      "auc_n_patches": 0.6026403762252819,
+      "mannwhitney_p": 0.004123406389362194
+    },
+    {
+      "subset": "Radboud",
+      "auc_n_patches": 0.6694366197183098,
+      "mannwhitney_p": 0.00016358308494915304
+    },
+    {
+      "subset": "Utrecht",
+      "auc_n_patches": 0.5148305084745762,
+      "mannwhitney_p": 0.8056740724365464
+    }
+  ],
+  "shift_resnet50": {
+    "center_auc_slide_all": 1.0,
+    "center_auc_slide_normal_train": 1.0,
+    "train_vs_test_auc": 0.7575366063738156,
+    "center_auc_patch_normal_train": 0.9993855104608049,
+    "mean_patch_norm_radboud": 2.3077304363250732,
+    "mean_patch_norm_utrecht": 2.249481201171875,
+    "frac_dims_abs_d_gt_0.8": 0.6025390625,
+    "median_abs_d": 1.019959568977356
+  },
+  "shift_uni": {
+    "center_auc_slide_all": 1.0,
+    "center_auc_slide_normal_train": 1.0,
+    "train_vs_test_auc": 0.7970714900947459,
+    "center_auc_patch_normal_train": 0.9999996275820974,
+    "mean_patch_norm_radboud": 38.608062744140625,
+    "mean_patch_norm_utrecht": 39.26810836791992,
+    "frac_dims_abs_d_gt_0.8": 0.7001953125,
+    "median_abs_d": 1.3010071516036987
+  }
+}

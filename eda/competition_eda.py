@@ -37,11 +37,14 @@ def embed_2d(x, seed=0):
         return TSNE(init="pca", random_state=seed).fit_transform(x), "t-SNE"
 
 
-def probe_auc(x, y, groups=None, seed=0):
+def probe_scores(x, y, groups=None, seed=0):
     model = make_pipeline(StandardScaler(), LogisticRegression(C=0.1, max_iter=2000))
     cv = GroupKFold(5) if groups is not None else StratifiedKFold(5, shuffle=True, random_state=seed)
-    p = cross_val_predict(model, x, y, cv=cv, groups=groups, method="predict_proba")[:, 1]
-    return safe_auc(y, p)
+    return cross_val_predict(model, x, y, cv=cv, groups=groups, method="predict_proba")[:, 1]
+
+
+def probe_auc(x, y, groups=None, seed=0):
+    return safe_auc(y, probe_scores(x, y, groups, seed))
 
 
 def label_balance(train, test, res):
@@ -115,8 +118,12 @@ def feature_shift(encoder, train, test, cfg, fig_dir, res):
     out = {
         "center_auc_slide_all": probe_auc(x, center),
         "center_auc_slide_normal_train": probe_auc(x[normal], center[normal]),
-        "train_vs_test_auc": probe_auc(x, (split == "test").astype(int)),
     }
+    is_test = (split == "test").astype(int)
+    p_test = probe_scores(x, is_test)
+    out["train_vs_test_auc"] = safe_auc(is_test, p_test)
+    for c, cname in CENTERS.items():
+        out[f"train_vs_test_auc_{cname}"] = safe_auc(is_test[center == c], p_test[center == c])
 
     xs = StandardScaler().fit_transform(x)
     pca = PCA(2, random_state=0).fit_transform(xs)

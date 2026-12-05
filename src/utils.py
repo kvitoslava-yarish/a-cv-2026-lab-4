@@ -59,7 +59,7 @@ def wandb_login():
     if key:
         wandb.login(key=key)
     elif os.environ.get("WANDB_MODE") not in ("offline", "disabled"):
-        print("WANDB_API_KEY not found, logging offline")
+        print("WANDB_API_KEY not found (attach the Kaggle secret to this notebook), logging offline; upload later with `wandb sync wandb/offline-run-*`")
         os.environ["WANDB_MODE"] = "offline"
 
 

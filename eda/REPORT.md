@@ -1,7 +1,7 @@
 # EDA and baselines report
 
-> Status: methods are final. Numbers and findings marked **TBD** are filled in from
-> `eda/results/*.md` and `outputs/baselines/summary.md` after the Kaggle run.
+> Status: the competition EDA, the ResNet-50 WSI EDA and all baselines are done (Kaggle run of 2026-12-04).
+> Still pending: the UNI part of the WSI EDA (the gated Hugging Face model returned 401) and the public LB scores.
 
 ## 1. Data
 
@@ -10,18 +10,19 @@
 | train | 270 (159 normal, 111 metastasis) | slide-level only | ResNet-50 (layer3, avg-pool), UNI (ViT-L/16 CLS) |
 | test | 129 (38 public, 91 private) | hidden | same |
 
-Each slide is a bag of N (about 140 to 35,000) 1024-d patch features. The patches are 256 px at 20× (0.5 µm/px), resized to 224 px for the encoder. `coords / patch_size_level0` gives the patch's grid position on the slide.
+Each slide is a bag of N 1024-d patch features, with N between 136 and 34,960. Patches are 256 px at 20× (0.5 µm/px), resized to 224 px for the encoder. `coords / patch_size_level0` gives the patch's grid position on the slide.
 
 ## 2. Validation protocol
 
-- Stratified 5-fold CV on the 270 training slides, stratified by `label × center` (4 strata). Slides are sorted by `slide_id` and split with `StratifiedKFold(shuffle=True, random_state=42)`. The split is saved once to `data/folds.csv` and reused by every experiment.
-- Every method runs with seeds {0, 1, 2}. We report the mean ± std of the fold AUC over all folds and seeds, the std of the seed-level mean, and the AUC of the seed-averaged OOF predictions.
-- Test predictions are the mean over 5 folds × 3 seeds, so no model is refit on all data and nothing is tuned on the public LB.
-- Final submissions are chosen by CV. The public LB has only 38 slides, so one slide changes its AUC by up to about 0.05.
+- Stratified 5-fold CV on the 270 training slides, stratified by `label × center` (4 strata). Slides are sorted by `slide_id` and split with `StratifiedKFold(shuffle=True, random_state=42)`. The split is saved once to [`data/folds.csv`](../data/folds.csv) and reused by every experiment.
+- Every fold has 54 slides (35 in fold 4): 34 Radboud and 20 Utrecht, with a tumour rate of 0.40–0.43 in both centers.
+- Every method runs with seeds {0, 1, 2}. We report the mean ± std of the fold AUC over all 15 fold × seed runs, the std of the seed-level mean, and the AUC of the seed-averaged OOF predictions.
+- Test predictions are the mean over 5 folds × 3 seeds. No model is refit on all data and nothing is tuned on the public LB.
+- Final submissions are chosen by CV. The public LB has only 38 slides, so one slide changes its AUC by up to about 0.05. Section 4.3 shows a second reason: part of the test set is shifted away from the training data.
 
 ## 3. Metrics
 
-The target metric is **slide-level ROC AUC**. We also report the following complementary metrics for every experiment, from `src/metrics.py`:
+The target metric is **slide-level ROC AUC**. We also report the following complementary metrics for every experiment, from [`src/metrics.py`](../src/metrics.py):
 
 | metric | why |
 |---|---|
@@ -29,7 +30,7 @@ The target metric is **slide-level ROC AUC**. We also report the following compl
 | **Sensitivity @ 95% specificity** | A clinical operating point: how many metastatic slides are caught when only 5% of normal slides are flagged. AUC averages over all thresholds, including ones nobody would use. |
 | **Balanced accuracy, F1 @ 0.5** | Tests whether the scores are usable as a decision without threshold tuning. Classes are 59/41. |
 | **Brier score** | Calibration. Fold/seed averaging and later ensembling need comparable probabilities. AUC ignores calibration. |
-| **AUC per center** (`auc_c0` Radboud, `auc_c1` Utrecht) | Detects a model that ranks slides partly by center (scanner or stain) rather than by tumour. Center is a confounder whenever tumour prevalence differs between centers. |
+| **AUC per center** (`auc_c0` Radboud, `auc_c1` Utrecht) | Detects a model that ranks slides partly by center (scanner or stain) rather than by tumour. |
 | **fit time, peak RAM/GPU memory** | Required for the cost comparison of methods. |
 
 ## 4. Competition data EDA
@@ -38,40 +39,66 @@ Script: `python -m eda.competition_eda`. Full tables: [`results/competition_eda.
 
 ### 4.1 Label balance per center
 
-Table: `results/competition_eda.md#label-balance-per-center`.
+| center | normal | tumour | total | tumour rate | test slides |
+|---|---|---|---|---|---|
+| Radboud (0) | 100 | 71 | 171 | 0.415 | 74 |
+| Utrecht (1) | 59 | 40 | 99 | 0.404 | 55 |
 
-Findings: **TBD**. Check whether the tumour rate differs by center. If it does, center alone carries label signal, and the per-center AUC becomes important.
+- The tumour rate is almost the same in both centers, so center alone carries no label signal. A model cannot gain AUC by recognising the scanner.
+- Utrecht's share is larger in test (43%) than in train (37%).
 
 ### 4.2 Bag size
 
 ![bag sizes](figures/bag_sizes.png)
 
-What we look at:
-- the distribution of `n_patches` per label × center, for train and test;
-- AUC of `n_patches` alone as a label predictor, plus a Mann–Whitney test. This is a sanity check for a shortcut: a large tissue area means more chances to contain a metastasis.
+| split | group | center | n | median | min | max |
+|---|---|---|---|---|---|---|
+| train | normal | Radboud | 100 | 4,807 | 136 | 20,981 |
+| train | tumour | Radboud | 71 | 7,373 | 1,561 | 21,281 |
+| train | normal | Utrecht | 59 | 9,003 | 1,235 | 20,760 |
+| train | tumour | Utrecht | 40 | 9,335 | 3,422 | 27,011 |
+| test | – | Radboud | 74 | 4,717 | 1,243 | 16,262 |
+| test | – | Utrecht | 55 | 9,798 | 1,849 | 34,960 |
 
-Findings: **TBD**. The implications for MIL:
-- with batch size 1, the gradient per slide does not depend on bag size;
-- mean pooling dilutes a small tumour by a factor of about 1/N, so large bags hurt the mean-pooling baseline most;
-- memory is set by the largest bags (35k × 1024).
+How well `n_patches` alone predicts the label:
 
-### 4.3 Feature shift between centers
+| subset | AUC | Mann–Whitney p |
+|---|---|---|
+| all | 0.603 | 0.004 |
+| Radboud | 0.669 | 0.0002 |
+| Utrecht | 0.515 | 0.81 |
+
+Findings:
+- **Bag size varies over two orders of magnitude.** Utrecht slides are about 2× larger than Radboud slides. The largest bag (35k × 1024 float32 = 143 MB) is in the Utrecht test set. Batch size 1, or pad-and-mask with patch sampling, is needed.
+- **Bag size is a weak, center-dependent shortcut.** Radboud tumour slides have more tissue (AUC 0.67); Utrecht ones don't. An aggregator that can see N could learn "big Radboud slide → tumour", which does not transfer. Examples are sum pooling, unnormalised attention, or anything that uses the patch count. Mean, max and softmax attention are invariant to N. Bag-size AUC (0.60) is a floor that any real model must clearly beat.
+- **Mean pooling dilutes small tumours.** A micro-metastasis covers a few patches (5 of 2,551 in tumor_065, Section 5). Mean pooling gives it weight 1/N ≈ 0.002.
+
+### 4.3 Feature shift between centers and between train and test
 
 ![resnet50 slide embedding](figures/slide_embedding_resnet50.png)
 ![uni slide embedding](figures/slide_embedding_uni.png)
 ![resnet50 center shift](figures/center_shift_resnet50.png)
 ![uni center shift](figures/center_shift_uni.png)
 
-Checks, run for each encoder:
-1. **Center probe on slides.** A linear probe (5-fold CV) predicts the center from mean-pooled slide features. It is run on normal training slides only, so tumour cannot drive it, and also on all slides.
-2. **Center probe on patches.** 64 random patches per normal training slide, with GroupKFold by slide so the probe cannot memorise slides.
-3. **Per-dimension Cohen's d** between centers, on normal slides.
-4. **Train vs test probe** (adversarial validation). An AUC near 0.5 means the test set follows the training distribution.
-5. PCA and UMAP of the slide mean features, coloured by center and by label.
+| encoder | center AUC, slides (all) | center AUC, slides (normal train) | center AUC, patches (normal train, grouped by slide) | dims with \|d\| > 0.8 | median \|d\| | train vs test AUC | train vs test, Radboud | train vs test, Utrecht |
+|---|---|---|---|---|---|---|---|---|
+| ResNet-50 | 1.000 | 1.000 | 0.999 | 60% | 1.02 | 0.757 | 0.53 | 0.95 |
+| UNI | 1.000 | 1.000 | 1.000 | 70% | 1.30 | 0.797 | 0.53 | 0.99 |
 
-Interpretation: a center AUC near 1.0 means the scanner and stain signature is linearly visible. We expect it to be higher for ResNet-50 (ImageNet colour statistics) than for UNI, which was trained on multi-site H&E.
+The per-center train-vs-test columns come from a check run after the Kaggle job: probe on the cached pooled features, with test slides assigned to a center by the center probe (AUC 1.0). `competition_eda.py` now computes them from the real `test.csv` centers. A rerun will refresh these numbers.
 
-Findings: **TBD**.
+Findings:
+- **The scanner is perfectly visible in both encoders.** This holds at slide and patch level, even on normal slides only. UNI is *not* less center-sensitive than ResNet-50: it shifts more dimensions and by more. Pathology pre-training does not remove the scanner signature. UMAPs of slide means and of patches split into two islands by center before anything else.
+- **The tumour signal is invisible in slide-mean features.** In the PCA and UMAP of slide means, tumour and normal slides mix completely inside each center. This is the dilution problem seen directly.
+- **The Utrecht test slides are shifted away from the Utrecht train slides.** The train-vs-test probe is at chance for Radboud (0.53) but near-perfect for Utrecht (0.95 for ResNet-50, 0.99 for UNI). In the UNI UMAP the Utrecht test slides form their own cluster next to the Utrecht train cluster. They are also larger (median 9.8k vs 9.0k patches, max 35k vs 27k).
+
+Consequences:
+- **CV cannot measure about 43% of the test set.** Every fold contains only train-distribution Utrecht slides, so CV AUC is an estimate for Radboud-like and train-Utrecht-like slides only. A CV-vs-LB gap is expected, more so on the 38-slide public part, whose center mix is unknown.
+- **This shift is the main failure mode to target in Task 3.** Candidates:
+  - per-slide feature standardisation (instance normalisation of the bag);
+  - per-center or test-time feature alignment, such as mean/covariance matching (CORAL). This is allowed because it uses only unlabeled test features;
+  - feature or patch dropout, so the model cannot rely on a few stain-specific dimensions.
+- **Monitor the predicted scores.** Compare the distribution of predicted probabilities on Utrecht test slides with OOF Utrecht train slides. A shifted mean would mean the threshold-based metrics (balanced accuracy, F1) do not transfer, even if the ranking does.
 
 ## 5. WSI EDA on original training slides
 
@@ -79,23 +106,28 @@ Script: `python -m eda.wsi_eda`. Full tables: [`results/wsi_eda.md`](results/wsi
 
 These slides are used **for understanding only**. They come from the original CAMELYON-16 `training/` set and are never matched to competition slide IDs. Their annotations and features are never used to train or select a submitted model. The code refuses any slide name other than `normal_*` or `tumor_*`.
 
-| slide | center | why |
-|---|---|---|
-| normal_042 | Radboud | normal reference |
-| normal_108 | Utrecht | normal reference, other scanner |
-| tumor_058 | Radboud | macro-metastasis (about 21 mm²) |
-| tumor_065 | Radboud | micro-metastasis (about 0.1 mm², a few patches): the "< 1% of the slide" case |
-| tumor_091 | Utrecht | medium metastasis, has an Exclusion region |
+| slide | center | mpp | patch_size_level0 | tiles | tumour tiles (≥ 50%) | tumour fraction | ambiguous (0–50%) | why chosen |
+|---|---|---|---|---|---|---|---|---|
+| normal_042 | Radboud | 0.243 | 527 | 121 | 0 | 0 | 0 | normal reference |
+| normal_108 | Utrecht | 0.227 | 564 | 1,106 | 0 | 0 | 0 | normal, other scanner |
+| tumor_058 | Radboud | 0.243 | 527 | 3,755 | 1,278 | 34.0% | 141 | macro-metastasis |
+| tumor_065 | Radboud | 0.243 | 527 | 2,551 | 5 | 0.2% | 32 | micro-metastasis |
+| tumor_091 | Utrecht | 0.226 | 566 | 2,413 | 156 | 6.5% | 78 | medium, has an Exclusion region |
 
 ### 5.1 Preprocessing, reproduced
 
 1. **Tissue segmentation.** A thumbnail at 1/32 of level 0 is converted to HSV. We take the saturation channel, apply a median blur (7) and an Otsu threshold (at least 15), drop near-black pixels, apply a morphological close (7×7) and remove components smaller than 200 px.
-2. **Tiling.** A non-overlapping grid of `patch_size_level0 = round(256 · 0.5 / mpp0)` level-0 px, which is about 527 px at 0.243 µm/px, so each tile is 256 px at 20×. A tile is kept if at least 25% of it is tissue.
+2. **Tiling.** A non-overlapping grid of `patch_size_level0 = round(256 · 0.5 / mpp0)` level-0 px. That is 527 px on Radboud (0.243 µm/px) and 564–566 px on Utrecht (0.226 µm/px), so every tile is 256 px at 0.5 µm/px. A tile is kept if at least 25% of it is tissue.
 3. **Tumour labels.** The ASAP XML polygons are rasterised. The `Tumor`, `_0` and `_1` groups are filled and `Exclusion` and `_2` are cut out. A tile counts as tumour if at least 50% of it is annotated tumour and as normal if 0% is. Tiles in between are ambiguous and left out of the probes.
 4. **Encoding.** Each tile is read at the closest pyramid level, resized to 224 and ImageNet-normalised.
    - ResNet-50 (ImageNet), truncated after layer3, then global average pooling, gives 1024-d.
    - UNI (`hf-hub:MahmoodLab/UNI`), CLS token, gives 1024-d.
-   - Features are saved in the competition format to `eda/wsi_features/features_<enc>.h5`, with extra `tumour_frac` per tile. Later we use these to compare attention maps with the annotations.
+   - Features are stored in the competition format with extra `tumour_frac` per tile. Later we use them to compare attention maps with the annotations.
+
+Observations:
+- **The two centers use different pixel sizes** (0.243 vs 0.226 µm/px), so a "20×" patch covers different level-0 extents. This is one concrete source of the center signature, on top of stain.
+- **Fat is excluded.** The saturation threshold drops adipose tissue (low saturation), as in normal_042, which is mostly fat around a small node: 121 tiles. That matches the smallest competition bag (136 patches). Bag size measures *lymph-node* area, not total section area.
+- **Micro-metastases are tiny.** In tumor_065 only 5 of 2,551 tiles (0.2%) are tumour, plus 32 partially covered tiles. At 1.25× the lesion is a few pixels. At 20×, which is the encoding scale, it is clearly recognisable tumour cells next to lymphocytes. This is the case where mean pooling fails and max or attention pooling is necessary.
 
 ### 5.2 Visualisations
 
@@ -106,52 +138,83 @@ For each slide there are two figures. The first shows the thumbnail, the tissue 
 ![tumor_065](figures/wsi_overview_tumor_065.png)
 ![tumor_065 zoom](figures/wsi_zoom_tumor_065.png)
 ![tumor_091](figures/wsi_overview_tumor_091.png)
+![tumor_091 zoom](figures/wsi_zoom_tumor_091.png)
 ![normal_042](figures/wsi_overview_normal_042.png)
 ![normal_108](figures/wsi_overview_normal_108.png)
 
 ### 5.3 Which encoder separates tumour patches better?
 
 ![resnet50 patches](figures/wsi_patch_embedding_resnet50.png)
-![uni patches](figures/wsi_patch_embedding_uni.png)
 
-Measures:
-- leave-one-slide-out linear-probe AUC for tumour vs normal patches, over all slides and within tumour slides only;
-- cosine silhouette of the tumour label;
-- leave-one-slide-out center-probe AUC on normal patches, which measures stain sensitivity;
-- UMAP coloured by tumour, center and slide.
+| encoder | patches | tumour AUC, LOSO, all slides | tumour AUC, LOSO, tumour slides | tumour silhouette | center AUC, normal patches (LOSO) | center silhouette |
+|---|---|---|---|---|---|---|
+| ResNet-50 | 7,166 | 0.959 | 0.970 | 0.19 | 1.000 | 0.15 |
+| UNI | pending | | | | | |
 
-Findings: **TBD**.
+LOSO is leave-one-slide-out.
+
+Findings for ResNet-50:
+- **Patch-level tumour detection works.** A linear probe separates tumour from normal patches on held-out slides (AUC 0.96).
+- **The center dominates the geometry.** The UMAP splits into a Radboud island and a Utrecht island first. Tumour patches form a separate sub-cluster *inside* each island, so the tumour direction is not shared across centers. Normal patches identify their center perfectly (AUC 1.0).
+- **Dilution at slide level.** Patch-level separability (0.96) is much higher than the slide-level AUC of the mean-pooling baseline (0.80, Section 6). The information is in the patches, and the aggregation loses it.
+
+The UNI comparison is pending. It needs an `HF_TOKEN` with granted access to `MahmoodLab/UNI`.
 
 ## 6. Baselines
 
-Script: `python train_baselines.py --config configs/baselines.yaml`.
+Script: `python train_baselines.py --config configs/baselines.yaml`. Full table: [`outputs/baselines/summary.md`](../outputs/baselines/summary.md).
 
 | # | pooling | head | why |
 |---|---|---|---|
 | 1 | mean | logistic regression | Required. Shows how much averaging dilutes small tumours. |
 | 2 | max | logistic regression | Required. Fits the "one tumour patch is enough" assumption. |
-| 3 | mean ⊕ max | logistic regression | Combines both signals. Usually the strongest pooling baseline. |
+| 3 | mean ⊕ max | logistic regression | Combines both signals. |
 | 4 | max | random forest | Tests whether a non-linear head helps compared with row 2. |
-| 5 | none | random 0/1 | Floor. Fold AUC around 0.5, with spread that shows the CV noise level. |
+| 5 | none | random 0/1 | Floor and noise level of the CV. |
 
 Setup:
 - Features are pooled from the float32 patch features and standardised on the training fold.
 - Logistic regression is a Lightning `nn.Linear` with BCE, full-batch Adam (lr 1e-2, weight decay 1e-2) and 300 epochs. There is no early stopping, so the validation fold is never used for selection.
 - The random forest has 500 trees, `max_features=sqrt` and is seeded.
-- Each run logs per-fold train/val loss and AUC per epoch to W&B.
 
-Results (`outputs/baselines/summary.md`): **TBD**.
+### Results (5 folds × 3 seeds)
+
+| encoder | method | CV AUC | std (seeds) | OOF AUC | AP | sens@spec95 | bal. acc | F1 | Brier | AUC Radboud | AUC Utrecht | fit s/fold |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| UNI | mean ⊕ max LR | **0.872 ± 0.061** | 0.001 | **0.867** | **0.859** | **0.564** | 0.758 | 0.715 | **0.158** | 0.879 | 0.879 | 4.2 |
+| UNI | max LR | 0.861 ± 0.055 | 0.001 | 0.861 | 0.848 | 0.535 | **0.769** | **0.726** | 0.159 | 0.858 | 0.886 | 4.0 |
+| UNI | max RF | 0.831 ± 0.039 | 0.005 | 0.830 | 0.803 | 0.427 | 0.723 | 0.644 | 0.189 | 0.837 | 0.811 | 1.9 |
+| UNI | mean LR | 0.810 ± 0.062 | 0.001 | 0.810 | 0.787 | 0.437 | 0.705 | 0.645 | 0.205 | 0.804 | 0.838 | 4.4 |
+| ResNet-50 | mean LR | 0.796 ± 0.048 | 0.001 | 0.791 | 0.765 | 0.333 | 0.709 | 0.656 | 0.196 | 0.795 | 0.812 | 4.6 |
+| ResNet-50 | max RF | 0.793 ± 0.051 | 0.008 | 0.791 | 0.762 | 0.353 | 0.683 | 0.587 | 0.194 | 0.796 | 0.805 | 1.8 |
+| ResNet-50 | mean ⊕ max LR | 0.785 ± 0.062 | 0.003 | 0.789 | 0.759 | 0.365 | 0.722 | 0.676 | 0.216 | 0.785 | 0.790 | 4.2 |
+| ResNet-50 | max LR | 0.781 ± 0.066 | 0.001 | 0.785 | 0.745 | 0.335 | 0.706 | 0.660 | 0.211 | 0.792 | 0.786 | 4.1 |
+| – | random 0/1 | 0.506 ± 0.066 | 0.032 | 0.518 | 0.419 | 0.000 | 0.506 | 0.457 | 0.494 | 0.474 | 0.563 | 0.0 |
+
+CV AUC is the mean ± std over the 15 fold runs. Peak process memory was ≤ 650 MB for every run, and pooling is done once and cached.
+
+Findings:
+- **The encoder matters more than the head or the pooling.** UNI beats ResNet-50 with every head, by +0.015 (mean LR) up to +0.087 (mean ⊕ max LR). The spread between the best and worst ResNet-50 baselines is only 0.015.
+- **Max pooling helps only with a good encoder.**
+  - With UNI, max pooling beats mean pooling by +0.05, as the MIL assumption predicts: one tumour patch decides the slide.
+  - With ResNet-50, max pooling is *worse* than mean pooling. Our hypothesis, still to be checked with the attention and top-k patch analysis in Task 2: the per-dimension maxima come from patches that are extreme in the ImageNet feature space (artefacts, stain, and center-specific features, Section 5.3), not from tumour.
+- **Mean ⊕ max is the best baseline with UNI (0.872)**, but its lead over max LR (+0.011) is a fifth of the fold std (0.06). The two are statistically tied.
+- **A non-linear head does not help.** With 216 training slides per fold, a random forest on max-pooled UNI features loses 0.03 to logistic regression. On ResNet-50 it ties.
+- **Fold variance dominates.** Fold std is 0.04–0.07, while seed std of the logistic regression is about 0.001, because the problem is convex. The random baseline's fold std (0.066) shows the measurement noise on 54-slide folds. Only differences of about 0.05 or more between methods are worth reading. Later MIL methods must therefore be compared on the same folds, with paired differences.
+- **The clinical operating point is weak.** At 95% specificity even the best baseline finds only 56% of metastatic slides. The misses are most likely micro-metastases diluted by pooling. Attention-based MIL should improve this metric most.
+- **No center bias within the training distribution.** Per-center AUCs are close for every method. That says nothing about the shifted Utrecht test slides (Section 4.3).
+- **All baselines beat the bag-size shortcut** (AUC 0.60) clearly.
 
 ### CV vs public leaderboard
 
-| submission | CV AUC (mean ± std) | OOF AUC | public AUC |
+| submission | CV AUC | OOF AUC | public AUC |
 |---|---|---|---|
-| random | TBD | TBD | TBD |
-| resnet50_mean_lr | TBD | TBD | TBD |
-| resnet50_max_lr | TBD | TBD | TBD |
-| resnet50_meanmax_lr | TBD | TBD | TBD |
-| resnet50_max_rf | TBD | TBD | TBD |
-| uni_mean_lr | TBD | TBD | TBD |
-| uni_max_lr | TBD | TBD | TBD |
-| uni_meanmax_lr | TBD | TBD | TBD |
-| uni_max_rf | TBD | TBD | TBD |
+| uni_meanmax_lr | 0.872 ± 0.061 | 0.867 | TBD |
+| uni_max_lr | 0.861 ± 0.055 | 0.861 | TBD |
+| uni_max_rf | 0.831 ± 0.039 | 0.830 | TBD |
+| uni_mean_lr | 0.810 ± 0.062 | 0.810 | TBD |
+| resnet50_mean_lr | 0.796 ± 0.048 | 0.791 | TBD |
+| resnet50_max_rf | 0.793 ± 0.051 | 0.791 | TBD |
+| resnet50_meanmax_lr | 0.785 ± 0.062 | 0.789 | TBD |
+| resnet50_max_lr | 0.781 ± 0.066 | 0.785 | TBD |
+| random | 0.506 ± 0.066 | 0.518 | TBD |

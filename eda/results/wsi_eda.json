@@ -1,0 +1,70 @@
+{
+  "slides": [
+    {
+      "slide": "normal_042",
+      "center": "Radboud",
+      "label": "normal",
+      "mpp": 0.24309399999999998,
+      "patch_size_level0": 527,
+      "n_tiles": 121,
+      "n_tumour_tiles": 0,
+      "tumour_tile_frac": 0.0,
+      "n_ambiguous_tiles": 0
+    },
+    {
+      "slide": "normal_108",
+      "center": "Utrecht",
+      "label": "normal",
+      "mpp": 0.226907,
+      "patch_size_level0": 564,
+      "n_tiles": 1106,
+      "n_tumour_tiles": 0,
+      "tumour_tile_frac": 0.0,
+      "n_ambiguous_tiles": 0
+    },
+    {
+      "slide": "tumor_058",
+      "center": "Radboud",
+      "label": "tumour",
+      "mpp": 0.24309399999999998,
+      "patch_size_level0": 527,
+      "n_tiles": 3755,
+      "n_tumour_tiles": 1278,
+      "tumour_tile_frac": 0.3403462050599201,
+      "n_ambiguous_tiles": 141
+    },
+    {
+      "slide": "tumor_065",
+      "center": "Radboud",
+      "label": "tumour",
+      "mpp": 0.24309399999999998,
+      "patch_size_level0": 527,
+      "n_tiles": 2551,
+      "n_tumour_tiles": 5,
+      "tumour_tile_frac": 0.001960015680125441,
+      "n_ambiguous_tiles": 32
+    },
+    {
+      "slide": "tumor_091",
+      "center": "Utrecht",
+      "label": "tumour",
+      "mpp": 0.226321,
+      "patch_size_level0": 566,
+      "n_tiles": 2413,
+      "n_tumour_tiles": 156,
+      "tumour_tile_frac": 0.06464981351015334,
+      "n_ambiguous_tiles": 78
+    }
+  ],
+  "encoders": [
+    {
+      "encoder": "resnet50",
+      "n_patches": 7166,
+      "tumour_auc_all_slides": 0.9584599387973989,
+      "tumour_auc_within_tumour_slides": 0.9703195120067949,
+      "tumour_silhouette": 0.19146610796451569,
+      "center_auc_normal_patches": 0.9999997540981389,
+      "center_silhouette": 0.15239380300045013
+    }
+  ]
+}

@@ -109,7 +109,7 @@ def process_slide(name, cfg, encoders, device, fig_dir, feat_files):
     overview_figure(name, thumb, tissue, tumour, coords, tfrac, patch0, scale, cfg["tumour_threshold"], fig_dir / f"wsi_overview_{name}.png")
     zoom_figure(slide, name, polys, coords, patch0, cfg["magnifications"], fig_dir / f"wsi_zoom_{name}.png")
 
-    loader = DataLoader(TileDataset(path, coords, patch0), batch_size=cfg["batch_size"], num_workers=cfg["num_workers"], pin_memory=True)
+    loader = DataLoader(TileDataset(path, coords, patch0), batch_size=cfg["batch_size"], num_workers=cfg["num_workers"], pin_memory=device.type == "cuda")
     feats = encode(loader, encoders, device)
     for enc, x in feats.items():
         with h5py.File(feat_files[enc], "a") as f:
@@ -219,10 +219,9 @@ def main():
             process_slide(name, cfg, encoders, device, fig_dir, {k: feat_files[k] for k in encoders})
 
     rows, slides = [], None
-    for enc, path in feat_files.items():
-        if path.exists():
-            res, slides = analyse_encoder(enc, path, cfg, fig_dir)
-            rows.append(res)
+    for path in sorted(feat_dir.glob("features_*.h5")):
+        res, slides = analyse_encoder(path.stem.removeprefix("features_"), path, cfg, fig_dir)
+        rows.append(res)
     enc_df = pd.DataFrame(rows)
     md = "# WSI EDA on original CAMELYON-16 training slides (auto-generated)\n\n## Slides\n\n" + df_to_md(slides)
     md += "\n## Encoder comparison on patch features\n\n" + df_to_md(enc_df) + "\n"
