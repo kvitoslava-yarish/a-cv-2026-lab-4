@@ -5,17 +5,18 @@ import numpy as np
 from lightning.pytorch.loggers import WandbLogger
 
 from src.data import load_tables, make_folds, make_splits, pooled_features
-from src.experiment import run_cv, summarize
+from src.experiment import run_cv, split_prefix
 from src.heads import HEADS
+from src.results import summarize
 from src.utils import load_config, wandb_login
 
 
 def baseline_fit(head, head_cfg, x, y, x_test):
     fit = HEADS[head]
 
-    def f(tr, va, seed, run, prefix, predict_test):
-        logger = WandbLogger(experiment=run, prefix=prefix) if head == "lr" else None
-        return fit(x[tr], y[tr], x[va], y[va], x_test, head_cfg, seed, logger)
+    def f(tr, va, seed, run, split, predict_test):
+        logger = WandbLogger(experiment=run, prefix=split_prefix(*split)) if head == "lr" else None
+        return (*fit(x[tr], y[tr], x[va], y[va], x_test, head_cfg, seed, logger), None)
 
     return f
 

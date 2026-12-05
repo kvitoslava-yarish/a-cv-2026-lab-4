@@ -1,7 +1,6 @@
-from .abmil import ABMIL
-from .base import MILModel
 from .linear import LogisticRegression
+from .mil import ABMIL, DTFD
 
-MIL_MODELS = {"abmil": ABMIL}
+MIL_MODELS = {"abmil": ABMIL, "dtfd": DTFD}
 
-__all__ = ["ABMIL", "MILModel", "LogisticRegression", "MIL_MODELS"]
+__all__ = ["LogisticRegression", "ABMIL", "DTFD", "MIL_MODELS"]

@@ -63,8 +63,8 @@ def wandb_login():
         os.environ["WANDB_MODE"] = "offline"
 
 
-def log_to_wandb(project, name, figures, tables, summary=None):
-    run = wandb.init(project=project, name=name, job_type="eda")
+def log_to_wandb(project, name, figures, tables, summary=None, job_type="eda"):
+    run = wandb.init(project=project, name=name, job_type=job_type)
     run.log({Path(p).stem: wandb.Image(str(p)) for p in figures})
     run.log({k: wandb.Table(dataframe=v) for k, v in tables.items()})
     if summary:

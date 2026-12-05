@@ -1,0 +1,6 @@
+submission,public_auc
+uni_meanmax_lr,0.901
+uni_max_lr,0.880
+resnet50_mean_lr,0.738
+random,0.443
+uni_abmil_prelim,1.000

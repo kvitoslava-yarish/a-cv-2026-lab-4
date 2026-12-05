@@ -55,6 +55,8 @@ def summarize_run(fm, oof):
         row["loco_auc_mean"] = per_center.mean()
     row["fit_time_s"] = cv.time_s.mean()
     row["peak_rss_mb"] = fm.peak_rss_mb.max()
+    if "peak_gpu_mb" in fm:
+        row["peak_gpu_mb"] = fm.peak_gpu_mb.max()
     return row
 
 

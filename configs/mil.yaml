@@ -2,30 +2,41 @@ wandb:
   project: camelyon16-mil
 
 output_dir: outputs/mil
-baseline_dir: outputs/baselines   # included in the summary and comparisons
+baseline_dir: outputs/baselines   # included in summary.md and comparison.md
 folds_path: data/folds.csv
 n_folds: 5
-n_repeats: 1      # screening; use 3 for the final candidates
+n_repeats: 1      # screening; 3 for the final candidates (attention/logs/checkpoints are kept for repeat 0 only)
 folds_seed: 42
-loco: false       # true for the final candidates
+loco: false       # true for the final candidates: train on one center, validate on the other
 seeds: [0, 1, 2]
-encoders: [uni, resnet50]
-device: auto
-bags_on_device: true   # keep all bags in GPU memory (~6 GB float16 per encoder)
-save_models: true      # state dicts for attention heat-maps, under <output_dir>/<encoder>/<method>/models
+encoders: [resnet50, uni]
 
 train:
-  epochs: 40
-  lr: 2.0e-4
+  epochs: 50
+  lr: 1.0e-4
   weight_decay: 1.0e-4
-  max_patches: 8192    # random patch subset per training bag and step; null = all patches
-  standardize: true    # per-dimension mean/std from the training fold's patches
-  eval_every: 1
+  grad_clip: 5.0
+
+model_defaults:
+  hid_dim: 512
+  attn_dim: 128
+  dropout: 0.25
+
+attn_epochs: [1, 5, 10, 20, 30, 40, 50]
 
 experiments:
   - name: abmil
     model: abmil
-    hidden: 256
-    attn_dim: 128
-    dropout: 0.25
-    gated: true
+    params: {gated: true}
+  - name: dtfd
+    model: dtfd
+    params: {n_groups: 4, distill: maxmins, n_infer_splits: 5}
+
+  - name: dtfd_afs
+    model: dtfd
+    params: {n_groups: 4, distill: afs, n_infer_splits: 5}
+    encoders: [uni]
+  - name: dtfd_m8
+    model: dtfd
+    params: {n_groups: 8, distill: maxmins, n_infer_splits: 5}
+    encoders: [uni]
