@@ -221,6 +221,7 @@ Findings:
 
 | submission | CV AUC | OOF AUC | public AUC |
 |---|---|---|---|
+| uni_abmil (MIL, Section 7) | 0.996 ± 0.006 | 0.998 | 1.000 |
 | uni_meanmax_lr | 0.872 ± 0.061 | 0.867 | TBD |
 | uni_max_lr | 0.861 ± 0.055 | 0.861 | TBD |
 | uni_max_rf | 0.831 ± 0.039 | 0.830 | TBD |
@@ -230,3 +231,22 @@ Findings:
 | resnet50_meanmax_lr | 0.785 ± 0.062 | 0.789 | TBD |
 | resnet50_max_lr | 0.781 ± 0.066 | 0.785 | TBD |
 | random | 0.506 ± 0.066 | 0.518 | TBD |
+
+## 7. MIL: gated ABMIL (first run)
+
+Script: `python train_mil.py --config configs/mil.yaml` (Kaggle, Tesla T4, about 44 s per fold). Full tables: [`outputs/mil/summary.md`](../outputs/mil/summary.md), [`outputs/mil/comparison.md`](../outputs/mil/comparison.md).
+
+Setup: gated ABMIL (hidden 256, attention 128, dropout 0.25), batch size 1, at most 8,192 random patches per training bag, features standardised with training-fold statistics, AdamW (lr 2e-4, weight decay 1e-4), cosine schedule, 40 epochs, no early stopping. 1 × 5-fold CV × 3 seeds.
+
+| encoder | method | CV AUC | OOF AUC | AP | sens@spec95 | Brier | public AUC |
+|---|---|---|---|---|---|---|---|
+| UNI | ABMIL | **0.996 ± 0.006** | **0.998** | **0.995** | **0.991** | **0.010** | 1.000 |
+| ResNet-50 | ABMIL | 0.902 ± 0.061 | 0.904 | 0.913 | 0.792 | 0.117 | – |
+| UNI | mean ⊕ max LR (best baseline) | 0.872 ± 0.066 | 0.867 | 0.859 | 0.564 | 0.158 | TBD |
+
+Findings:
+- **Attention pooling beats every pooling baseline on both encoders**, in all 5 folds: +0.124 over the best UNI baseline (paired bootstrap CI [+0.09, +0.17]) and +0.11 to +0.12 over every ResNet-50 baseline. The largest gain is at the clinical operating point: sensitivity at 95% specificity rises from 0.56 to 0.99 with UNI.
+- **UNI ABMIL makes 3 OOF errors out of 270 slides** (slide_1687 false positive; slide_3471, slide_6278 false negatives). ResNet-50 ABMIL makes 31. These slides are the starting point for the error analysis.
+- **UNI vs ResNet-50 within ABMIL:** +0.094, better in 5/5 folds, corrected t-test p = 0.08.
+- **CV is close to its ceiling with UNI.** Choosing among strong MIL methods needs the full 3 × 5 protocol and LOCO, not 1 × 5 alone.
+- The public score (1.000 on 38 slides) agrees with CV but cannot separate methods at this level (Section 2).

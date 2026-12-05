@@ -1,0 +1,31 @@
+wandb:
+  project: camelyon16-mil
+
+output_dir: outputs/mil
+baseline_dir: outputs/baselines   # included in the summary and comparisons
+folds_path: data/folds.csv
+n_folds: 5
+n_repeats: 1      # screening; use 3 for the final candidates
+folds_seed: 42
+loco: false       # true for the final candidates
+seeds: [0, 1, 2]
+encoders: [uni, resnet50]
+device: auto
+bags_on_device: true   # keep all bags in GPU memory (~6 GB float16 per encoder)
+save_models: true      # state dicts for attention heat-maps, under <output_dir>/<encoder>/<method>/models
+
+train:
+  epochs: 40
+  lr: 2.0e-4
+  weight_decay: 1.0e-4
+  max_patches: 8192    # random patch subset per training bag and step; null = all patches
+  standardize: true    # per-dimension mean/std from the training fold's patches
+  eval_every: 1
+
+experiments:
+  - name: abmil
+    model: abmil
+    hidden: 256
+    attn_dim: 128
+    dropout: 0.25
+    gated: true

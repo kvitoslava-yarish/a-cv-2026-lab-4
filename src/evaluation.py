@@ -40,6 +40,7 @@ def summarize_run(fm, oof):
     row = {
         "encoder": fm.encoder.iloc[0],
         "method": fm.method.iloc[0],
+        "n_splits": cv.groupby(["repeat", "fold"]).ngroups,
         "auc_mean": cv.auc.mean(),
         "auc_std_folds": fold_aucs(fm).std(),
         "auc_std_repeats": cv.groupby("repeat").auc.mean().std(),
@@ -98,13 +99,17 @@ def compare(run_a, run_b, n_boot=2000):
     - delta_loco and its CI: the same bootstrap on leave-one-center-out OOF predictions.
     """
     (fa, oa), (fb, ob) = [tuple(map(with_scheme, r)) for r in (run_a, run_b)]
+    # A screening run may use fewer CV repeats than a full one: compare on the repeats both have.
+    repeats = set(fa[fa.scheme == "cv"].repeat) & set(fb[fb.scheme == "cv"].repeat)
+    assert repeats, "runs share no CV repeat"
+    keep = lambda df: df[(df.scheme != "cv") | df.repeat.isin(repeats)]
+    fa, oa, fb, ob = map(keep, (fa, oa, fb, ob))
     da, db = fold_aucs(fa), fold_aucs(fb)
-    common = da.index.intersection(db.index)
-    assert len(common) == len(da) == len(db), "runs use different CV splits"
-    d = (da - db).loc[common]
-    n_folds = common.get_level_values("fold").nunique()
+    assert da.index.equals(db.index), "runs use different CV splits"
+    d = da - db
+    n_folds = d.index.get_level_values("fold").nunique()
     se, t, p = corrected_ttest(d.values, 1 / (n_folds - 1))
-    out = {"delta_cv": d.mean(), "se": se, "t": t, "p": p, "splits_won": f"{int((d > 0).sum())}/{len(d)}"}
+    out = {"n_splits": len(d), "delta_cv": d.mean(), "se": se, "t": t, "p": p, "splits_won": f"{int((d > 0).sum())}/{len(d)}"}
 
     y, pa, pb = _oof_pair(oa, ob, "cv")
     lo, hi, p_better = paired_bootstrap(y, pa, pb, n_boot)

@@ -81,3 +81,9 @@ def pooled_features(encoder, slide_ids, cache_dir, root=None):
     idx = [pos[s] for s in slide_ids]
     mean, mx = z["mean"][idx], z["max"][idx]
     return {"mean": mean, "max": mx, "meanmax": np.concatenate([mean, mx], 1)}
+
+
+def load_bags(encoder, slide_ids, root=None, dtype=np.float16):
+    """Patch features of every slide, in slide_ids order. float16 halves RAM: ~6 GB for all 399 slides."""
+    with h5py.File(feature_path(encoder, root), "r") as f:
+        return [f[s]["features"][:].astype(dtype) for s in tqdm(slide_ids, desc=f"loading {encoder} bags")]
