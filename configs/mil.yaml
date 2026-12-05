@@ -29,21 +29,9 @@ experiments:
     model: dtfd
     params: {n_groups: 4, distill: maxmins, n_infer_splits: 5}
 
-  - name: abmil_nogate
-    model: abmil
-    params: {gated: false}
-    encoders: [uni]
   - name: dtfd_afs
     model: dtfd
     params: {n_groups: 4, distill: afs, n_infer_splits: 5}
-    encoders: [uni]
-  - name: dtfd_maxs
-    model: dtfd
-    params: {n_groups: 4, distill: maxs, n_infer_splits: 5}
-    encoders: [uni]
-  - name: dtfd_random
-    model: dtfd
-    params: {n_groups: 4, distill: random, n_infer_splits: 5}
     encoders: [uni]
   - name: dtfd_m8
     model: dtfd
