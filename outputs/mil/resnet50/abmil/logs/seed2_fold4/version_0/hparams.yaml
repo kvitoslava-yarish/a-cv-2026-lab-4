@@ -1,0 +1,18 @@
+model: abmil
+model_cfg:
+  in_dim: 1024
+  hid_dim: 512
+  attn_dim: 128
+  dropout: 0.25
+  gated: true
+lr: 0.0001
+weight_decay: 0.0001
+epochs: 50
+attn_epochs:
+- 1
+- 5
+- 10
+- 20
+- 30
+- 40
+- 50

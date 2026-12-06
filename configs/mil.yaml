@@ -13,6 +13,7 @@ train:
   lr: 1.0e-4
   weight_decay: 1.0e-4
   grad_clip: 5.0
+  bags_on_gpu: true
 
 model_defaults:
   hid_dim: 512

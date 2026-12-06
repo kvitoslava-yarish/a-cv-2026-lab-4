@@ -11,6 +11,7 @@ from .models import MIL_MODELS
 
 warnings.filterwarnings("ignore", ".*does not have many workers.*")
 warnings.filterwarnings("ignore", ".*does not have a deterministic implementation.*")
+warnings.filterwarnings("ignore", ".*no `val_dataloader`.*")
 logging.getLogger("lightning.pytorch").setLevel(logging.ERROR)
 
 

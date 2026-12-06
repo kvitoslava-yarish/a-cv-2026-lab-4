@@ -40,15 +40,18 @@ WSI EDA (GPU + Internet on, downloads 5 original **training** slides, ~4.5 GB):
 !python -m eda.wsi_eda --config configs/eda_wsi.yaml
 ```
 
-MIL methods (GPU). Bags are held in RAM as float16, one encoder at a time (~6 GB for 3M patches).
+MIL methods (GPU). All bags of one encoder are loaded to GPU memory once as float16 (~6 GB for 3M patches; set `bags_on_gpu: false` to keep them in RAM).
+Results and the submission are written after every seed; after a timeout, rerun the same command with `--resume` to skip finished seeds.
 
 ```bash
 !python train_mil.py --config configs/mil.yaml --exp abmil dtfd
-!python train_mil.py --config configs/mil.yaml --exp abmil_nogate dtfd_afs dtfd_maxs dtfd_random dtfd_m8
+!python train_mil.py --config configs/mil.yaml --exp dtfd_afs dtfd_m8
 !python -m analysis.mil_analysis --config configs/mil.yaml
 ```
 
-The second line runs the ablations (UNI only). The analysis uses the EDA slide features in `eda/wsi_features` if they are there,
+The second line runs the ablations (UNI only).
+For a quick submission without CV, `--full` trains on all 270 training slides and writes `outputs/submissions/<encoder>_<method>_full.csv`
+(e.g. `python train_mil.py --encoder uni --exp dtfd --full --seeds 0`). The CV run of the same config is what validates it. The analysis uses the EDA slide features in `eda/wsi_features` if they are there,
 and `outputs/public_scores.csv` (fill in public AUCs by hand) for the CV-vs-public plot.
 
 Collect the results:
