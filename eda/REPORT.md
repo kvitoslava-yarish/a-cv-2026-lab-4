@@ -1,7 +1,7 @@
-# EDA and baselines report
+# EDA, baselines and MIL report
 
-> Status: the competition EDA, the ResNet-50 WSI EDA and all baselines are done (Kaggle run of 2026-12-04).
-> Still pending: the UNI part of the WSI EDA (the gated Hugging Face model returned 401) and public LB scores for 5 of the 9 submissions.
+> Status (2026-12-06): the competition EDA, the ResNet-50 WSI EDA and all baselines are done. Of the MIL methods (Section 8), ResNet-50 ABMIL is complete, ResNet-50 DTFD has 2 of 3 seeds, and UNI DTFD has a full-data submission (public 1.000).
+> Still pending: the CV runs of UNI ABMIL and UNI DTFD, the third DTFD seed on ResNet-50, the MIL deeper analysis, the UNI part of the WSI EDA (gated Hugging Face model, 401) and public scores for 6 submissions.
 
 ## 1. Data
 
@@ -219,9 +219,14 @@ Findings:
 
 ### CV vs public leaderboard
 
+All submissions, baselines and MIL ([`outputs/public_scores.csv`](../outputs/public_scores.csv)):
+
 | submission | CV AUC | OOF AUC | public AUC |
 |---|---|---|---|
-| uni_abmil (preliminary, Section 7) | 0.996 ± 0.006 | 0.998 | 1.000 |
+| uni_dtfd_full (Section 8; all 270 slides, 1 seed, no CV of its own) | pending (UNI DTFD CV) | – | 1.000 |
+| uni_abmil_prelim (Section 7) | 0.996 ± 0.006 | 0.998 | 1.000 |
+| resnet50_dtfd (Section 8, 2 of 3 seeds, no submission yet) | 0.900 ± 0.026 | – | – |
+| resnet50_abmil (Section 8) | 0.873 ± 0.031 | 0.870 | TBD |
 | uni_meanmax_lr | 0.872 ± 0.061 | 0.867 | 0.901 |
 | uni_max_lr | 0.861 ± 0.055 | 0.861 | 0.880 |
 | uni_max_rf | 0.831 ± 0.039 | 0.830 | TBD |
@@ -232,10 +237,9 @@ Findings:
 | resnet50_max_lr | 0.781 ± 0.066 | 0.785 | TBD |
 | random | 0.506 ± 0.066 | 0.518 | 0.443 |
 
-With 4 submissions so far, the public AUC keeps the CV ranking exactly (Spearman 1.0, Pearson 0.99).
-- The two UNI models score about 0.02–0.03 *above* CV on public.
-- ResNet-50 mean LR scores 0.06 *below* CV.
-- Random scores 0.44.
+Over the 5 submissions with both scores, the public AUC keeps the CV ranking exactly (Spearman 1.0, Pearson 0.99).
+- The UNI models score 0.004–0.03 *above* CV on public; ResNet-50 mean LR scores 0.06 *below*; random scores 0.44.
+- **The public set is saturated.** Two different UNI MIL models (ABMIL, DTFD) both rank all 38 public slides perfectly, so public AUC can no longer tell the strong models apart. Only CV and the 91 private slides can.
 
 All differences are within the ±0.05 noise of a 38-slide public set. The ResNet-50 drop fits its higher sensitivity to the shifted Utrecht test slides, but 4 points cannot show it.
 
@@ -254,3 +258,63 @@ Setup: gated ABMIL (hidden 256, attention 128, dropout 0.25), at most 8,192 rand
 - Attention pooling beat every pooling baseline on both encoders in all 5 folds: +0.124 over the best UNI baseline (paired bootstrap CI [+0.09, +0.17]). Sensitivity at 95% specificity rose from 0.56 to 0.99.
 - UNI ABMIL made 3 OOF errors out of 270 slides (slide_1687 FP; slide_3471, slide_6278 FN); ResNet-50 ABMIL made 31.
 - With UNI, CV is close to its ceiling: choosing among strong MIL methods needs the 3 × 5 protocol and LOCO.
+
+## 8. MIL methods (`train_mil.py`)
+
+Script: `python train_mil.py --encoder <enc> --exp <method>` ([`configs/mil.yaml`](../configs/mil.yaml)). Models: [`src/models/mil.py`](../src/models/mil.py); Lightning module: [`src/mil_module.py`](../src/mil_module.py).
+
+### 8.1 Methods
+
+Each slide is a bag $H = \{h_1, \dots, h_N\}$ of 1024-d patch features. Both models first embed every patch, $\tilde h_k = \mathrm{ReLU}(W_e h_k)$ (1024 → 512, dropout 0.25).
+
+**Gated ABMIL** (Ilse et al., 2018). Attention pooling with a gate:
+
+$$a_k = \frac{\exp\{w^\top(\tanh(V\tilde h_k) \odot \sigma(U\tilde h_k))\}}{\sum_j \exp\{w^\top(\tanh(V\tilde h_j) \odot \sigma(U\tilde h_j))\}}, \qquad z = \sum_k a_k \tilde h_k, \qquad \hat y = \sigma(c^\top z)$$
+
+- $V, U \in \mathbb{R}^{128 \times 512}$. The sigmoid gate lets the model switch off dimensions where $\tanh$ saturates.
+- It fixes the dilution of mean pooling: a few tumour patches can take most of the weight.
+- Why: the standard attention MIL, and the reference point for the other methods.
+
+**DTFD-MIL** (Zhang et al., CVPR 2022). Double-tier feature distillation with pseudo-bags:
+
+1. The N patches are split at random into $M = 4$ pseudo-bags, each with the slide label. A new split is drawn every step, which acts as augmentation.
+2. Tier 1: a gated ABMIL on each pseudo-bag gives $z_m$ and a 2-class prediction, with loss $\mathcal{L}_1 = \frac{1}{M}\sum_m \mathrm{BCE}(\hat y_m, y)$.
+3. Instance probabilities by Grad-CAM on the tier-1 classifier $W$ (Appendix 2, Exercise 2): $p_k = \mathrm{softmax}_c\big(a_k W_c^\top \tilde h_k\big)\big|_{c=1}$.
+4. Distillation, **MaxMinS**: from each pseudo-bag keep the patch with the highest and the one with the lowest $p_k$, i.e. the strongest tumour evidence and a normal reference from the same slide.
+5. Tier 2: a gated ABMIL over the $2M = 8$ distilled patches predicts the slide, with loss $\mathcal{L}_2$. The training loss is $\mathcal{L}_1 + \mathcal{L}_2$.
+6. Inference averages the slide logit over 5 fixed random splits, so predictions are deterministic.
+
+- Why: pseudo-bags multiply the 216 training bags per fold, which matters on a small dataset, and MaxMinS keeps the "one tumour patch is enough" signal that made max pooling work with UNI (Section 6).
+- Choices fixed before running: MaxMinS and $M = 4$. A tumour slide such as tumor_065 (5 tumour tiles out of 2,551, Section 5) leaves most pseudo-bags without any tumour but with a tumour label; a small $M$ keeps that label noise low.
+- Ablations in the config (UNI only): `dtfd_afs` (tier 2 gets the pooled $z_m$ instead of patches) and `dtfd_m8` ($M = 8$).
+
+### 8.2 Setup
+
+- Same folds (`fold_r0`, the original split), seeds {0, 1, 2} and training budget for every (encoder, method): 50 epochs, batch size 1 (one bag per step), Adam (lr 1e-4, weight decay 1e-4), cosine schedule, gradient clipping 5, **no early stopping**. The validation fold is never used for selection.
+- All patches of a bag are used; features are float16 in memory and float32 in the model.
+- Logged per fold: train/val slide BCE and AUC per epoch, validation attention entropy per epoch (W&B and `logs/seed*_fold*/version_0/metrics.csv`), attention and instance probabilities of the validation slides at epochs 1, 5, 10, 20, 30, 40, 50 (for attention stability), checkpoints, OOF predictions with attention entropy, time and peak memory.
+
+### 8.3 Results so far (1 × 5-fold CV)
+
+| encoder | method | seeds | CV AUC | std (seeds) | OOF AUC | AP | sens@spec95 | bal. acc | F1 | Brier | AUC Radboud | AUC Utrecht | min/fold |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ResNet-50 | DTFD (MaxMinS, M=4) | 2 of 3 | **0.900 ± 0.026** | 0.001 | 0.890* | **0.898** | 0.652 | 0.778 | 0.710 | 0.129 | 0.883* | 0.903* | 28 |
+| ResNet-50 | gated ABMIL | 3 | 0.873 ± 0.031 | 0.001 | 0.870 | 0.883 | **0.657** | **0.823** | **0.784** | **0.124** | 0.861 | 0.889 | 25 |
+| ResNet-50 | best baseline (mean LR) | 3 | 0.796 ± 0.048 | 0.001 | 0.791 | 0.765 | 0.333 | 0.709 | 0.656 | 0.196 | 0.795 | 0.812 | 0.1 |
+| UNI | DTFD, all 270 slides (`--full`) | 1 | – | – | – | – | – | – | – | – | – | – | 76 (CPU) |
+| UNI | gated ABMIL, DTFD (CV) | | pending | | | | | | | | | | |
+
+CV AUC is mean ± std over the 5 seed-averaged folds. ResNet-50 DTFD comes from the W&B fold tables of seeds 0 and 1; the third seed was stopped by the 12-hour Kaggle limit and is being rerun. \*Mean of the two per-seed OOF values, not the OOF of the seed-averaged predictions. Public AUC of the UNI DTFD full-data model: **1.000**.
+
+Findings:
+- **Attention MIL beats every pooling baseline on ResNet-50.** ABMIL gains +0.077 CV AUC over the best ResNet-50 baseline and wins all 5 folds (corrected t-test p = 0.023; paired bootstrap over slides of the OOF difference: +0.080, 95% CI [+0.019, +0.141]). Sensitivity at 95% specificity doubles, 0.33 → 0.66, the clinical operating point that pooling handled worst.
+- **ResNet-50 ABMIL reaches the best UNI baseline.** 0.873 vs 0.872 for UNI mean ⊕ max LR. With a good aggregator, the generic encoder catches up with the pathology encoder used with pooling. The encoder-vs-aggregator question needs the UNI MIL runs.
+- **DTFD beats ABMIL on ResNet-50** by +0.027 CV AUC (seeds 0 and 1, same folds), winning 3 of 5 folds. That is about the size of the fold std (0.026–0.031), so it is not yet a reliable difference.
+- **Seeds matter little, folds a lot**, as for the baselines: seed std 0.001, fold std 0.03.
+- **The earlier ABMIL implementation (Section 7) scored higher on ResNet-50** (0.902 vs 0.873). It differs in training-fold feature standardisation, random subsets of 8,192 patches per step, lr 2e-4, hidden size 256 and 40 epochs. Standardisation and patch subsets are candidates for the Task 3 modification, each ablated separately.
+
+### 8.4 Cost
+
+- The first Kaggle run (Tesla T4) took 25 min per ABMIL fold and 28 min per DTFD fold; peak process memory 8.9 GB (all bags of one encoder in RAM as float16), peak GPU memory 0.5 GB.
+- W&B system metrics showed the GPU idle about 98% of the time while one CPU core was at 100%: the run was bound by copying every bag from RAM to the GPU at each step, not by the model. All bags now go to GPU memory once (~6 GB per encoder); the earlier ABMIL implementation with the same approach needed about 43 s per fold.
+- The UNI DTFD full-data model was trained on CPU (no GPU attached): 76 min for one fit.
