@@ -40,24 +40,40 @@ WSI EDA (GPU + Internet on, downloads 5 original **training** slides, ~4.5 GB):
 !python -m eda.wsi_eda --config configs/eda_wsi.yaml
 ```
 
-MIL methods (GPU). All bags of one encoder are loaded to GPU memory once as float16 (~6 GB for 3M patches; set `bags_on_gpu: false` to keep them in RAM).
-Results and the submission are written after every seed; after a timeout, rerun the same command with `--resume` to skip finished seeds.
+### MIL methods
+
+Turn the GPU on (Settings → Accelerator → GPU T4) and check it before training: on CPU one DTFD fold takes about an hour.
+All bags of one encoder are loaded to GPU memory once as float16 (~6 GB for 3M patches; `bags_on_gpu: false` keeps them in RAM).
 
 ```bash
-!python train_mil.py --config configs/mil.yaml --exp abmil dtfd
-!python train_mil.py --config configs/mil.yaml --exp dtfd_afs dtfd_m8
-!python -m analysis.mil_analysis --config configs/mil.yaml
+!nvidia-smi
+!python train_mil.py --encoder uni --exp dtfd
+!python -m analysis.mil_analysis
 ```
 
-The second line runs the ablations (UNI only). `configs/mil.yaml` is set for screening (1 × 5-fold CV, no LOCO); for the final candidates set `n_repeats: 3` and `loco: true`.
-For a quick submission without CV, `--full` trains on all 270 training slides and writes `outputs/submissions/<encoder>_<method>_full.csv`
-(e.g. `python train_mil.py --encoder uni --exp dtfd --full --seeds 0`). The CV run of the same config is what validates it. The analysis uses the EDA slide features in `eda/wsi_features` if they are there,
-and `outputs/public_scores.csv` (fill in public AUCs by hand) for the CV-vs-public plot.
+Each (encoder, method) runs 3 seeds × 5 folds with the same budget (`configs/mil.yaml`: 50 epochs, Adam 1e-4, cosine schedule).
+The two notebooks we used, in parallel:
+
+| notebook | commands |
+|---|---|
+| A | `--encoder uni --exp dtfd` |
+| B | `--encoder uni --exp abmil`, then `--encoder resnet50 --exp dtfd` |
+| ablations (UNI) | `--exp dtfd_afs dtfd_m8` |
+
+- Every fold prints `... fold=k auc=... time=...s`; the total is about 15 × that per (encoder, method).
+- CSVs and the submission are written after every seed. After a timeout, rerun the same command with `--resume`: finished seeds are skipped.
+- `--full` trains on all 270 training slides without CV and writes `outputs/submissions/<encoder>_<method>_full.csv`
+  (e.g. `--encoder uni --exp dtfd --full --seeds 0`). It is a quick submission only; the CV run of the same config validates it.
+- `--seeds 0 1` overrides the seeds from the config.
+- `configs/mil.yaml` is set for screening (1 × 5-fold CV, no LOCO); for the final candidates set `n_repeats: 3` and `loco: true`.
+- Run the analysis in the same session as training: it reads the attention files and checkpoints, which are not in git.
+  It also uses the EDA slide features in `eda/wsi_features` if they are there,
+  and `outputs/public_scores.csv` (add public AUCs by hand) for the CV-vs-public plot.
 
 Collect the results:
 
 ```bash
-!zip -qr results.zip data/folds.csv eda/figures eda/results outputs/baselines outputs/mil outputs/submissions -x "*.pt" "*.h5"
+!zip -qr results.zip data/folds.csv eda/figures eda/results outputs/baselines outputs/mil outputs/mil_full outputs/submissions -x "*.pt" "*.h5"
 ```
 
 ## Adding a MIL method
@@ -80,4 +96,6 @@ Folds, seeds, training budget, logging and all outputs are then shared.
   `checkpoints/seed*_fold*.pt`. Logs, attention and checkpoints are kept for CV repeat 0 only.
 - `outputs/mil/summary.{csv,md}`, `comparison.{csv,md}`: encoder x method table and paired comparisons, baselines included
 - `outputs/mil/analysis/`: analysis.md and figures
+- `outputs/mil_full/<encoder>/<method>/`: `--full` runs (training curves, test predictions, checkpoints)
+- `outputs/public_scores.csv`: public leaderboard AUC per submission
 - W&B project `camelyon16-mil`: per-fold train/val loss and AUC curves, fold tables, EDA and analysis figures

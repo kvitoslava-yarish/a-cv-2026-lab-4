@@ -1,0 +1,13 @@
+model: dtfd
+model_cfg:
+  in_dim: 1024
+  hid_dim: 512
+  attn_dim: 128
+  dropout: 0.25
+  n_groups: 4
+  distill: maxmins
+  n_infer_splits: 5
+lr: 0.0001
+weight_decay: 0.0001
+epochs: 50
+attn_epochs: []

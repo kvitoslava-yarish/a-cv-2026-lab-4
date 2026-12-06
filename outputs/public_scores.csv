@@ -4,3 +4,4 @@ uni_max_lr,0.880
 resnet50_mean_lr,0.738
 random,0.443
 uni_abmil_prelim,1.000
+uni_dtfd_full,1.000
