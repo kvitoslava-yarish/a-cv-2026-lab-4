@@ -45,6 +45,8 @@ def k_for(n):
 
 def seed_avg_oof(exp_dir):
     oof = pd.read_csv(exp_dir / "oof.csv")
+    if "scheme" in oof:  # attention, logs and checkpoints exist for CV repeat 0 only
+        oof = oof[(oof.scheme == "cv") & (oof.repeat == 0)]
     avg = oof.groupby(["slide_id", "label", "center", "fold", "n_patches"], as_index=False)[["pred", "attn_entropy", "attn_max"]].mean()
     pos = avg.pred >= 0.5
     avg["outcome"] = np.select([pos & (avg.label == 1), ~pos & (avg.label == 1), pos & (avg.label == 0)], ["TP", "FN", "FP"], "TN")

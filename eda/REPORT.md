@@ -14,11 +14,23 @@ Each slide is a bag of N 1024-d patch features, with N between 136 and 34,960. P
 
 ## 2. Validation protocol
 
-- Stratified 5-fold CV on the 270 training slides, stratified by `label × center` (4 strata). Slides are sorted by `slide_id` and split with `StratifiedKFold(shuffle=True, random_state=42)`. The split is saved once to [`data/folds.csv`](../data/folds.csv) and reused by every experiment.
-- Every fold has 54 slides (35 in fold 4): 34 Radboud and 20 Utrecht, with a tumour rate of 0.40–0.43 in both centers.
-- Every method runs with seeds {0, 1, 2}. We report the mean ± std of the fold AUC over all 15 fold × seed runs, the std of the seed-level mean, and the AUC of the seed-averaged OOF predictions.
-- Test predictions are the mean over 5 folds × 3 seeds. No model is refit on all data and nothing is tuned on the public LB.
-- Final submissions are chosen by CV. The public LB has only 38 slides, so one slide changes its AUC by up to about 0.05. Section 4.3 shows a second reason: part of the test set is shifted away from the training data.
+- **Repeated stratified CV.** 3 × 5-fold on the 270 training slides, stratified by `label × center` (4 strata). Slides are sorted by `slide_id`. Repeat r is split with `StratifiedKFold(shuffle=True, random_state=42 + r)`, so repeat 0 is the original single split. All three splits are saved once to [`data/folds.csv`](../data/folds.csv) (`fold_r0`–`fold_r2`) and reused by every experiment. One split alone hides how much of a result comes from that split: fold 0 of repeat 0 is the hardest fold for every baseline (0.71–0.81).
+- Every fold has 54 slides: 34 Radboud and 20 Utrecht (35 and 19 in fold 4), with a tumour rate of 0.40–0.43 in both centers.
+- Every method runs with seeds {0, 1, 2}. Seeds barely matter for the convex heads (seed std ≈ 0.001), so the independent units are the 15 repeat × fold splits, not the 45 runs. We report:
+  - the mean CV AUC and its std over the 15 seed-averaged splits, plus the std across repeats and across seeds;
+  - the AUC of the OOF predictions averaged over seeds and repeats, overall and per center. Per-center AUC is computed on the pooled OOF, because a fold holds only 20 Utrecht slides (8 tumours) and its per-center AUC ranges from 0.72 to 0.99.
+- **Leave-one-center-out (LOCO).** Each method is also trained on one center and validated on the other (`loco_auc_val_c0`, `loco_auc_val_c1`). This is a stress test for the scanner and stain shift that CV cannot see (Section 4.3). It is not used to make test predictions.
+- **Paired comparisons** ([`src/evaluation.py`](../src/evaluation.py), `outputs/baselines/comparison.md`). Every method is compared with the best one, and UNI with ResNet-50 for each method, on the same splits:
+  - the per-split AUC difference with the Nadeau–Bengio corrected resampled t-test. The training sets of different folds overlap, so a plain t-test is overconfident;
+  - a paired bootstrap over slides (positives and negatives resampled separately) of the OOF AUC difference: 95% CI and P(a > b);
+  - the same bootstrap on the LOCO predictions.
+
+  A method counts as better only if the CI excludes 0. The best method is picked on the same folds, so its "vs best" p-values are optimistic (winner's curse).
+- **No selection on the validation folds.** Heads train for a fixed budget with no early stopping. MIL models must do the same, or select inside the training fold.
+- Test predictions are the mean over 3 repeats × 5 folds × 3 seeds. No model is refit on all data and nothing is tuned on the public LB.
+- Final submissions are chosen by CV. The public LB has only 38 slides. Resampling our OOF predictions as 38 public / 91 private slides gives a public-AUC std of about 0.06 for the same model, compared with 0.03 on private. Public and private disagree on the better of the top two baselines in about half of the draws. Section 4.3 shows a second reason: part of the test set is shifted away from the training data.
+
+> The baseline numbers in Section 6 come from the earlier 1 × 5-fold run without LOCO. Rerunning `train_baselines.py` refreshes them.
 
 ## 3. Metrics
 
@@ -209,6 +221,7 @@ Findings:
 
 | submission | CV AUC | OOF AUC | public AUC |
 |---|---|---|---|
+| uni_abmil (preliminary, Section 7) | 0.996 ± 0.006 | 0.998 | 1.000 |
 | uni_meanmax_lr | 0.872 ± 0.061 | 0.867 | 0.901 |
 | uni_max_lr | 0.861 ± 0.055 | 0.861 | 0.880 |
 | uni_max_rf | 0.831 ± 0.039 | 0.830 | TBD |
@@ -226,3 +239,18 @@ With 4 submissions so far, the public AUC keeps the CV ranking exactly (Spearman
 
 All differences are within the ±0.05 noise of a 38-slide public set. The ResNet-50 drop fits its higher sensitivity to the shifted Utrecht test slides, but 4 points cannot show it.
 
+
+## 7. Preliminary ABMIL run (earlier implementation)
+
+Before `train_mil.py` above was merged, a separate gated-ABMIL implementation was run once on Kaggle (Tesla T4). Its code is in commit `b89d2e0` and was replaced by `train_mil.py`, so these numbers are **not reproducible from the current code**. They are kept as a reference until `train_mil.py` is run.
+
+Setup: gated ABMIL (hidden 256, attention 128, dropout 0.25), at most 8,192 random patches per training bag, training-fold feature standardisation, AdamW (lr 2e-4), cosine schedule, 40 epochs, 1 × 5-fold CV × 3 seeds.
+
+| encoder | CV AUC | OOF AUC | AP | sens@spec95 | public AUC |
+|---|---|---|---|---|---|
+| UNI | 0.996 ± 0.006 | 0.998 | 0.995 | 0.991 | 1.000 |
+| ResNet-50 | 0.902 ± 0.061 | 0.904 | 0.913 | 0.792 | – |
+
+- Attention pooling beat every pooling baseline on both encoders in all 5 folds: +0.124 over the best UNI baseline (paired bootstrap CI [+0.09, +0.17]). Sensitivity at 95% specificity rose from 0.56 to 0.99.
+- UNI ABMIL made 3 OOF errors out of 270 slides (slide_1687 FP; slide_3471, slide_6278 FN); ResNet-50 ABMIL made 31.
+- With UNI, CV is close to its ceiling: choosing among strong MIL methods needs the 3 × 5 protocol and LOCO.

@@ -2,9 +2,12 @@ wandb:
   project: camelyon16-mil
 
 output_dir: outputs/mil
+baseline_dir: outputs/baselines   # included in summary.md and comparison.md
 folds_path: data/folds.csv
 n_folds: 5
+n_repeats: 1      # screening; 3 for the final candidates (attention/logs/checkpoints are kept for repeat 0 only)
 folds_seed: 42
+loco: false       # true for the final candidates: train on one center, validate on the other
 seeds: [0, 1, 2]
 encoders: [resnet50, uni]
 

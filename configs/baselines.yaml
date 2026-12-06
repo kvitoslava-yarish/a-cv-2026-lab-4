@@ -5,7 +5,9 @@ output_dir: outputs/baselines
 cache_dir: outputs/cache
 folds_path: data/folds.csv
 n_folds: 5
+n_repeats: 3     # repeat r shuffles with folds_seed + r; repeat 0 is the original split
 folds_seed: 42
+loco: true       # also train on one center and validate on the other
 seeds: [0, 1, 2]
 encoders: [resnet50, uni]
 

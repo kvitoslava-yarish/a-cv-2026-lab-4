@@ -11,12 +11,12 @@ import wandb
 from lightning.pytorch.loggers import CSVLogger, WandbLogger
 
 from src.bags import BagStore, bag_loader
-from src.data import load_tables, make_folds
-from src.metrics import compute_metrics
+from src.data import load_tables, make_folds, make_splits
+from src.experiment import run_cv, split_prefix
 from src.mil_module import MILModule, attn_entropy, predict
 from src.paths import feature_path
-from src.results import save_outputs, summarize
-from src.utils import df_to_md, load_config, track_resources, wandb_login
+from src.results import summarize
+from src.utils import load_config, track_resources, wandb_login
 
 
 def save_attention(path, slide_ids, preds, snapshots):
@@ -30,11 +30,16 @@ def save_attention(path, slide_ids, preds, snapshots):
                 f.create_dataset(f"epochs/{epoch:03d}/{slide_ids[i]}", data=a.numpy())
 
 
-def build(exp, cfg, store, seed, loggers):
+def artifact_name(seed, scheme, r, k):
+    """Logs, attention and checkpoints are kept for the main split (CV repeat 0) only; analysis/ reads them."""
+    return f"seed{seed}_fold{k}" if (scheme, r) == ("cv", 0) else None
+
+
+def build(exp, cfg, store, seed, loggers, attn_epochs=()):
     tcfg = cfg["train"]
     L.seed_everything(seed, workers=True, verbose=False)
     model_cfg = {"in_dim": store.dim, **cfg["model_defaults"], **exp.get("params", {})}
-    module = MILModule(exp["model"], model_cfg, tcfg["lr"], tcfg["weight_decay"], tcfg["epochs"], cfg["attn_epochs"])
+    module = MILModule(exp["model"], model_cfg, tcfg["lr"], tcfg["weight_decay"], tcfg["epochs"], attn_epochs)
     trainer = L.Trainer(
         max_epochs=tcfg["epochs"],
         accelerator="auto",
@@ -55,18 +60,29 @@ def save_checkpoint(module, exp, model_cfg, path):
     torch.save({"model": exp["model"], "model_cfg": model_cfg, "state_dict": module.model.state_dict()}, path)
 
 
-def fit_fold(exp, cfg, store, train, test, k, seed, run, exp_dir):
-    tr, va = train[train.fold != k], train[train.fold == k]
-    name = f"seed{seed}_fold{k}"
-    shutil.rmtree(exp_dir / "logs" / name, ignore_errors=True)
-    loggers = [WandbLogger(experiment=run, prefix=f"fold{k}"), CSVLogger(exp_dir / "logs", name=name, version=0)]
-    module, trainer, model_cfg = build(exp, cfg, store, seed, loggers)
+def fit_fold(exp, cfg, store, tr, va, test, seed, run, split, exp_dir, predict_test):
+    name = artifact_name(seed, *split)
+    loggers = [WandbLogger(experiment=run, prefix=split_prefix(*split))]
+    if name:
+        shutil.rmtree(exp_dir / "logs" / name, ignore_errors=True)
+        loggers.append(CSVLogger(exp_dir / "logs", name=name, version=0))
+    module, trainer, model_cfg = build(exp, cfg, store, seed, loggers, cfg["attn_epochs"] if name else ())
     trainer.fit(module, bag_loader(store, tr, True), bag_loader(store, va, False))
-    p_va, p_te = predict(module, store, va.slide_id), predict(module, store, test.slide_id)
-    save_checkpoint(module, exp, model_cfg, exp_dir / "checkpoints" / f"{name}.pt")
-    (exp_dir / "attention").mkdir(exist_ok=True)
-    save_attention(exp_dir / "attention" / f"{name}.h5", list(va.slide_id), p_va, module.snapshots)
-    return va, p_va, np.array([p["prob"] for p in p_te])
+    p_va = predict(module, store, va.slide_id)
+    p_te = np.array([p["prob"] for p in predict(module, store, test.slide_id)]) if predict_test else None
+    if name:
+        save_checkpoint(module, exp, model_cfg, exp_dir / "checkpoints" / f"{name}.pt")
+        (exp_dir / "attention").mkdir(exist_ok=True)
+        save_attention(exp_dir / "attention" / f"{name}.h5", list(va.slide_id), p_va, module.snapshots)
+    extra = {"attn_entropy": [attn_entropy(p["attn"]) for p in p_va], "attn_max": [float(p["attn"].max()) for p in p_va]}
+    return np.array([p["prob"] for p in p_va]), p_te, extra
+
+
+def mil_fit(exp, cfg, store, train, test, exp_dir):
+    def f(tr, va, seed, run, split, predict_test):
+        return fit_fold(exp, cfg, store, train[tr], train[va], test, seed, run, split, exp_dir, predict_test)
+
+    return f
 
 
 def run_full(exp, encoder, store, train, test, cfg, out_dir):
@@ -98,63 +114,6 @@ def run_full(exp, encoder, store, train, test, cfg, out_dir):
         print(f"{encoder} {exp['name']} full seed={seed} time={res['time_s']:.0f}s -> {sub_path}")
 
 
-def finished_seeds(exp_dir, n_folds):
-    try:
-        fm, oof, tp = (pd.read_csv(exp_dir / f) for f in ("fold_metrics.csv", "oof.csv", "test_preds.csv"))
-    except FileNotFoundError:
-        return {}
-    counts = fm.groupby("seed").fold.nunique()
-    return {s: (fm[fm.seed == s], oof[oof.seed == s], tp[tp.seed == s]) for s in counts[counts == n_folds].index}
-
-
-def run_experiment(exp, encoder, store, train, test, cfg, out_dir, resume=False):
-    exp_dir = out_dir / encoder / exp["name"]
-    exp_dir.mkdir(parents=True, exist_ok=True)
-    n_folds = cfg["n_folds"]
-    sub_path = out_dir.parent / "submissions" / f"{encoder}_{exp['name']}.csv"
-    done = finished_seeds(exp_dir, n_folds) if resume else {}
-    fold_rows, oof_frames, test_frames = [], [], []
-    for seed in cfg["seeds"]:
-        if seed in done:
-            fm, oof, tp = done[seed]
-            fold_rows += fm.to_dict("records")
-            oof_frames.append(oof)
-            test_frames.append(tp)
-            print(f"{encoder} {exp['name']} seed={seed}: already done, skipped")
-            continue
-        run = wandb.init(
-            project=cfg["wandb"]["project"],
-            group=f"mil/{encoder}-{exp['name']}",
-            name=f"{encoder}-{exp['name']}-s{seed}",
-            job_type="mil",
-            config={"encoder": encoder, "seed": seed, "n_folds": n_folds, **exp, "train": cfg["train"], "model_defaults": cfg["model_defaults"]},
-        )
-        oof, p_test, rows = [], np.zeros(len(test)), []
-        for k in range(n_folds):
-            with track_resources() as res:
-                va, p_va, p_te = fit_fold(exp, cfg, store, train, test, k, seed, run, exp_dir)
-            prob = np.array([p["prob"] for p in p_va])
-            m = compute_metrics(va.label, prob, va.center)
-            rows.append({"encoder": encoder, "method": exp["name"], "seed": seed, "fold": k, **m, **res})
-            oof.append(va[["slide_id", "label", "center", "fold", "n_patches"]].assign(
-                seed=seed,
-                pred=prob,
-                attn_entropy=[attn_entropy(p["attn"]) for p in p_va],
-                attn_max=[float(p["attn"].max()) for p in p_va],
-            ))
-            p_test += p_te / n_folds
-            print(f"{encoder} {exp['name']} seed={seed} fold={k} auc={m['auc']:.4f} time={res['time_s']:.0f}s")
-        oof, seed_df = pd.concat(oof), pd.DataFrame(rows)
-        run.summary.update({f"oof/{k}": v for k, v in compute_metrics(oof.label, oof.pred, oof.center).items()})
-        run.summary.update({"cv_auc_mean": seed_df.auc.mean(), "cv_auc_std": seed_df.auc.std(), "train_time_s": seed_df.time_s.sum(), "peak_gpu_mb": seed_df.peak_gpu_mb.max()})
-        run.log({"fold_metrics": wandb.Table(dataframe=seed_df), "oof": wandb.Table(dataframe=oof)})
-        run.finish()
-        fold_rows += rows
-        oof_frames.append(oof)
-        test_frames.append(pd.DataFrame({"slide_id": test.slide_id, "seed": seed, "pred": p_test}))
-        save_outputs(exp_dir, sub_path, fold_rows, oof_frames, test_frames, test)
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="configs/mil.yaml")
@@ -173,8 +132,9 @@ def main():
     device = "cuda" if torch.cuda.is_available() and cfg["train"].get("bags_on_gpu", True) else "cpu"
     out_dir = Path(cfg["output_dir"])
     train, test = load_tables(args.data_root)
-    folds = make_folds(train, cfg["n_folds"], cfg["folds_seed"], cfg["folds_path"])
-    train = train.merge(folds[["slide_id", "fold"]], on="slide_id")
+    cfg.setdefault("n_repeats", 1)
+    train = make_folds(train, cfg["n_folds"], cfg["n_repeats"], cfg["folds_seed"], cfg["folds_path"])
+    splits = make_splits(train, cfg["n_repeats"], cfg.get("loco", False))
     exps = [e for e in cfg["experiments"] if not args.exp or e["name"] in args.exp]
 
     for encoder in cfg["encoders"]:
@@ -187,19 +147,20 @@ def main():
         for exp in todo:
             if args.full:
                 run_full(exp, encoder, store, train, test, cfg, out_dir)
-            else:
-                run_experiment(exp, encoder, store, train, test, cfg, out_dir, args.resume)
+                continue
+            exp_dir = out_dir / encoder / exp["name"]
+            exp_dir.mkdir(parents=True, exist_ok=True)
+            run_config = {**exp, "train": cfg["train"], "model_defaults": cfg["model_defaults"]}
+            run_cv(mil_fit(exp, cfg, store, train, test, exp_dir), encoder, exp["name"], train, test, splits, cfg, out_dir, group="mil", run_config=run_config, resume=args.resume)
         del store
         torch.cuda.empty_cache()
 
     if args.full:
         return
 
-    summary = summarize(out_dir)
-    print(df_to_md(summary))
-    run = wandb.init(project=cfg["wandb"]["project"], name="mil-summary", job_type="summary")
-    run.log({"summary": wandb.Table(dataframe=summary)})
-    run.finish()
+    baseline_dir = cfg.get("baseline_dir")
+    dirs = [out_dir] + ([baseline_dir] if baseline_dir and Path(baseline_dir).exists() else [])
+    summarize(dirs, out_dir, wandb_cfg=cfg["wandb"], name="mil-summary")
 
 
 if __name__ == "__main__":

@@ -10,9 +10,9 @@ src/                data loading, folds, metrics, results, Lightning modules
 src/models/mil.py   MIL models (gated ABMIL, DTFD-MIL), registered in src/models/__init__.py
 eda/                competition EDA, WSI EDA, figures, results, REPORT.md
 analysis/           MIL analysis: curves, heat-maps, errors, attention stability, EDA slides, CV vs public
-train_baselines.py  pooling baselines on fixed folds -> OOF/fold CSVs + submissions
-train_mil.py        MIL methods on fixed folds -> OOF/fold CSVs, logs, attention, checkpoints + submissions
-data/folds.csv      fixed stratified (label x center) 5-fold split, created on first run
+train_baselines.py  pooling baselines on fixed splits -> OOF/fold CSVs, comparisons, submissions
+train_mil.py        MIL methods on the same splits -> OOF/fold CSVs, logs, attention, checkpoints, comparisons, submissions
+data/folds.csv      fixed stratified (label x center) 3 x 5-fold split (fold_r0..fold_r2), created on first run
 outputs/            per-run CSVs, summaries, submissions
 ```
 
@@ -49,7 +49,7 @@ Results and the submission are written after every seed; after a timeout, rerun 
 !python -m analysis.mil_analysis --config configs/mil.yaml
 ```
 
-The second line runs the ablations (UNI only).
+The second line runs the ablations (UNI only). `configs/mil.yaml` is set for screening (1 × 5-fold CV, no LOCO); for the final candidates set `n_repeats: 3` and `loco: true`.
 For a quick submission without CV, `--full` trains on all 270 training slides and writes `outputs/submissions/<encoder>_<method>_full.csv`
 (e.g. `python train_mil.py --encoder uni --exp dtfd --full --seeds 0`). The CV run of the same config is what validates it. The analysis uses the EDA slide features in `eda/wsi_features` if they are there,
 and `outputs/public_scores.csv` (fill in public AUCs by hand) for the CV-vs-public plot.
@@ -69,14 +69,15 @@ Folds, seeds, training budget, logging and all outputs are then shared.
 
 ## Outputs
 
-- `outputs/baselines/<encoder>/<method>/fold_metrics.csv`: per seed and fold: AUC, AP, sens@spec95, balanced acc, F1, Brier, per-center AUC, time, memory
-- `outputs/baselines/<encoder>/<method>/oof.csv`: OOF predictions per seed
+- `outputs/baselines/<encoder>/<method>/fold_metrics.csv`: per seed, scheme (`cv` or `loco`), repeat and fold: AUC, AP, sens@spec95, balanced acc, F1, Brier, per-center AUC, time, memory. For `loco`, the fold is the held-out center.
+- `outputs/baselines/<encoder>/<method>/oof.csv`: OOF predictions per seed, scheme and repeat
 - `outputs/baselines/summary.{csv,md}`: encoder x method table
-- `outputs/submissions/<encoder>_<method>.csv`: test predictions averaged over folds and seeds
-- `outputs/mil/<encoder>/<method>/`: the same CSVs, plus `oof.csv` with attention entropy and max per slide,
+- `outputs/baselines/comparison.{csv,md}`: paired comparisons against the best method and UNI vs ResNet-50: corrected t-test over splits, paired bootstrap CI over slides for CV and LOCO
+- `outputs/submissions/<encoder>_<method>.csv`: test predictions averaged over CV repeats, folds and seeds
+- `outputs/mil/<encoder>/<method>/`: the same CSVs (with `scheme`/`repeat` columns), plus `oof.csv` with attention entropy and max per slide,
   `logs/seed*_fold*/version_0/metrics.csv` (train/val loss and AUC, val attention entropy per epoch),
   `attention/seed*_fold*.h5` (final attention and instance probabilities for the val slides, attention snapshots at `attn_epochs`),
-  `checkpoints/seed*_fold*.pt`
-- `outputs/mil/summary.{csv,md}`: encoder x method table with CV AUC, complementary metrics, time and memory
+  `checkpoints/seed*_fold*.pt`. Logs, attention and checkpoints are kept for CV repeat 0 only.
+- `outputs/mil/summary.{csv,md}`, `comparison.{csv,md}`: encoder x method table and paired comparisons, baselines included
 - `outputs/mil/analysis/`: analysis.md and figures
 - W&B project `camelyon16-mil`: per-fold train/val loss and AUC curves, fold tables, EDA and analysis figures
