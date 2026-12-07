@@ -316,25 +316,35 @@ def main():
             tag = f"{encoder}_{exp_dir.name}"
             print(f"analysing {tag}")
             oof = seed_avg_oof(exp_dir)
+            has_attn = all((exp_dir / "attention" / f"seed0_fold{k}.h5").exists() for k in oof.fold.unique())
             figs.append(training_curves(exp_dir, tag, fig_dir))
-            hm = heatmaps(exp_dir, tag, oof, encoder, args.data_root, fig_dir, args.top_k)
+            hm = None
+            if has_attn:
+                try:
+                    hm = heatmaps(exp_dir, tag, oof, encoder, args.data_root, fig_dir, args.top_k)
+                except FileNotFoundError as e:
+                    print(f"{tag}: no heat-maps ({e})")
+            else:
+                print(f"{tag}: attention files missing (not in git), skipping heat-maps, stability and EDA slides")
             figs += [hm] if hm else []
             err_table, err_tests, err_fig = error_analysis(oof, tag, fig_dir)
             figs.append(err_fig)
-            curves[exp_dir.name], seed_stats = attention_stability(exp_dir)
-            final = curves[exp_dir.name].iloc[0].to_dict() if len(curves[exp_dir.name]) else {}
-            stab_rows.append({"encoder": encoder, "method": exp_dir.name, "first_epoch_spearman_vs_final": final.get("spearman"), "first_epoch_topk_vs_final": final.get("topk_overlap"), **seed_stats})
+            if has_attn:
+                curves[exp_dir.name], seed_stats = attention_stability(exp_dir)
+                final = curves[exp_dir.name].iloc[0].to_dict() if len(curves[exp_dir.name]) else {}
+                stab_rows.append({"encoder": encoder, "method": exp_dir.name, "first_epoch_spearman_vs_final": final.get("spearman"), "first_epoch_topk_vs_final": final.get("topk_overlap"), **seed_stats})
             res[tag] = {"error_tests": err_tests, "outcomes": oof.outcome.value_counts().to_dict()}
-            md.append(f"## {tag}\n\n![curves](figures/curves_{tag}.png)\n![heatmaps](figures/heatmaps_{tag}.png)\n![errors](figures/errors_{tag}.png)\n\n"
+            md.append(f"## {tag}\n\n![curves](figures/curves_{tag}.png)\n" + (f"![heatmaps](figures/heatmaps_{tag}.png)\n" if hm else "") + f"![errors](figures/errors_{tag}.png)\n\n"
                       + df_to_md(err_table) + "\nMann-Whitney p-values: " + ", ".join(f"{k}={v:.3g}" for k, v in err_tests.items()) + "\n")
             tables[f"errors_{tag}"] = err_table
-            if eda_path.exists():
+            if eda_path.exists() and any(exp_dir.glob("checkpoints/*.pt")):
                 eda_df, eda_figs = eda_slides(exp_dir, tag, eda_path, args.slide_dir, fig_dir, args.tumour_threshold, args.top_k, device)
                 eda_frames.append(eda_df.assign(encoder=encoder, method=exp_dir.name))
                 figs += eda_figs
                 md.append(f"### Attention vs annotation on EDA slides\n\n![eda](figures/eda_slides_{tag}.png)\n\n" + df_to_md(eda_df) + "\n")
-        figs.append(stability_figure(curves, encoder, fig_dir))
-        md.append(f"## Attention stability, {encoder}\n\n![stability](figures/stability_{encoder}.png)\n")
+        if curves:
+            figs.append(stability_figure(curves, encoder, fig_dir))
+            md.append(f"## Attention stability, {encoder}\n\n![stability](figures/stability_{encoder}.png)\n")
 
     stab = pd.DataFrame(stab_rows)
     md.append("## Attention stability summary\n\nEpoch columns compare the first snapshot with the final one; seed columns compare final attention between seeds on the same fold (top-k = top 1%, at least 10 patches).\n\n" + df_to_md(stab))

@@ -1,0 +1,34 @@
+{
+  "resnet50_abmil": {
+    "error_tests": {
+      "FN_vs_TP_n_patches_p": 0.02925330236080435,
+      "FN_vs_TP_attn_entropy_p": 1.0341915312045514e-15,
+      "FP_vs_TN_n_patches_p": 0.7936791959732824,
+      "FP_vs_TN_attn_entropy_p": 4.7813956539335596e-08
+    },
+    "outcomes": {
+      "TN": 154,
+      "TP": 74,
+      "FN": 37,
+      "FP": 5
+    }
+  },
+  "uni_dtfd": {
+    "error_tests": {
+      "FN_vs_TP_n_patches_p": 0.0737100737100737,
+      "FN_vs_TP_attn_entropy_p": 0.4484848484848485,
+      "FP_vs_TN_n_patches_p": 0.7396776152211713,
+      "FP_vs_TN_attn_entropy_p": 0.0006368919672000636
+    },
+    "outcomes": {
+      "TN": 157,
+      "TP": 109,
+      "FP": 2,
+      "FN": 2
+    }
+  },
+  "cv_vs_public": {
+    "pearson": 0.988384100554372,
+    "spearman": 0.9938079899999065
+  }
+}
