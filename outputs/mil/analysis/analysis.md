@@ -52,13 +52,9 @@ Epoch columns compare the first snapshot with the final one; seed columns compar
 
 | submission | public_auc | auc_mean | auc_std_folds | oof_auc |
 |---|---|---|---|---|
-| uni_meanmax_lr | 0.9010 | 0.8718 | 0.0611 | 0.8674 |
 | uni_meanmax_lr | 0.9010 | 0.8718 | 0.0660 | 0.8674 |
-| uni_max_lr | 0.8800 | 0.8606 | 0.0549 | 0.8607 |
 | uni_max_lr | 0.8800 | 0.8606 | 0.0592 | 0.8607 |
-| resnet50_mean_lr | 0.7380 | 0.7955 | 0.0477 | 0.7908 |
 | resnet50_mean_lr | 0.7380 | 0.7955 | 0.0514 | 0.7908 |
-| random | 0.4430 | 0.5064 | 0.0657 | 0.5184 |
 | random | 0.4430 | 0.5064 | 0.0429 | 0.5184 |
 
-{'pearson': 0.988384100554372, 'spearman': 0.9938079899999065}
+{'pearson': 0.988384100554372, 'spearman': 1.0}

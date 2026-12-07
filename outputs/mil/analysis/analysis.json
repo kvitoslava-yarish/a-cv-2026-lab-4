@@ -29,6 +29,6 @@
   },
   "cv_vs_public": {
     "pearson": 0.988384100554372,
-    "spearman": 0.9938079899999065
+    "spearman": 1.0
   }
 }

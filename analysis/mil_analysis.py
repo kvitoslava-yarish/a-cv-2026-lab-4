@@ -266,7 +266,7 @@ def top_patches(name, coords, patch, attn, tfrac, thr, top_k, slide_dir, tag, fi
 
 def cv_vs_public(public_csv, summaries, fig_dir):
     pub = pd.read_csv(public_csv)
-    cv = pd.concat(summaries)
+    cv = pd.concat(summaries).drop_duplicates(["encoder", "method"], keep="last")
     cv["submission"] = np.where(cv.encoder == "none", cv.method, cv.encoder + "_" + cv.method)
     df = pub.merge(cv[["submission", "auc_mean", "auc_std_folds", "oof_auc"]], on="submission")
     stats = {}
