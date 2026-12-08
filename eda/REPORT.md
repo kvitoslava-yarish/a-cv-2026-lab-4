@@ -1,7 +1,7 @@
 # EDA, baselines and MIL report
 
-> Status (2026-12-06): the competition EDA, the ResNet-50 WSI EDA and all baselines are done. Of the MIL methods (Section 8), ResNet-50 ABMIL is complete, ResNet-50 DTFD has 2 of 3 seeds, and UNI DTFD has a full-data submission (public 1.000).
-> Still pending: the CV runs of UNI ABMIL and UNI DTFD, the third DTFD seed on ResNet-50, the MIL deeper analysis, the UNI part of the WSI EDA (gated Hugging Face model, 401) and public scores for 6 submissions.
+> Status (2026-12-07): the competition EDA, the ResNet-50 WSI EDA and all baselines are done. Of the MIL methods (Section 8), ResNet-50 ABMIL, UNI ABMIL and UNI DTFD are complete (UNI DTFD: CV AUC 0.994, UNI ABMIL: 0.989), ResNet-50 DTFD has 2 of 3 seeds, and the UNI DTFD full-data model scores 1.000 on the public LB. Optimisation curves, error analysis and attention stability are in Sections 8.5–8.7.
+> Still pending: attention heat-maps and the weak-segmentation check on the EDA slides, the UNI part of the WSI EDA, Task 3 (own modification vs ASMIL), and public scores for 8 submissions.
 
 ## 1. Data
 
@@ -223,8 +223,9 @@ All submissions, baselines and MIL ([`outputs/public_scores.csv`](../outputs/pub
 
 | submission | CV AUC | OOF AUC | public AUC |
 |---|---|---|---|
-| uni_dtfd_full (Section 8; all 270 slides, 1 seed, no CV of its own) | pending (UNI DTFD CV) | – | 1.000 |
 | uni_abmil_prelim (Section 7) | 0.996 ± 0.006 | 0.998 | 1.000 |
+| uni_dtfd (Section 8) | 0.994 ± 0.009 | 0.995 | TBD |
+| uni_dtfd_full (same config as uni_dtfd, trained once on all 270 slides, 1 seed) | 0.994 (via uni_dtfd) | – | 1.000 |
 | resnet50_dtfd (Section 8, 2 of 3 seeds, no submission yet) | 0.900 ± 0.026 | – | – |
 | resnet50_abmil (Section 8) | 0.873 ± 0.031 | 0.870 | TBD |
 | uni_meanmax_lr | 0.872 ± 0.061 | 0.867 | 0.901 |
@@ -243,10 +244,12 @@ Over the 5 submissions with both scores, the public AUC keeps the CV ranking exa
 
 All differences are within the ±0.05 noise of a 38-slide public set. The ResNet-50 drop fits its higher sensitivity to the shifted Utrecht test slides, but 4 points cannot show it.
 
+![CV vs public](../outputs/mil/analysis/figures/cv_vs_public.png)
+
 
 ## 7. Preliminary ABMIL run (earlier implementation)
 
-Before `train_mil.py` above was merged, a separate gated-ABMIL implementation was run once on Kaggle (Tesla T4). Its code is in commit `b89d2e0` and was replaced by `train_mil.py`, so these numbers are **not reproducible from the current code**. They are kept as a reference until `train_mil.py` is run.
+Before `train_mil.py` above was merged, a separate gated-ABMIL implementation was run once on Kaggle (Tesla T4). Its code is in commit `b89d2e0` and was replaced by `train_mil.py`, so these numbers are **not reproducible from the current code**. They are kept as a reference: the current pipeline reaches the same level with DTFD on UNI (0.994, Section 8.3), and two of its three errors are also errors of UNI DTFD (Section 8.6).
 
 Setup: gated ABMIL (hidden 256, attention 128, dropout 0.25), at most 8,192 random patches per training bag, training-fold feature standardisation, AdamW (lr 2e-4), cosine schedule, 40 epochs, 1 × 5-fold CV × 3 seeds.
 
@@ -292,23 +295,30 @@ $$a_k = \frac{\exp\{w^\top(\tanh(V\tilde h_k) \odot \sigma(U\tilde h_k))\}}{\sum
 
 - Same folds (`fold_r0`, the original split), seeds {0, 1, 2} and training budget for every (encoder, method): 50 epochs, batch size 1 (one bag per step), Adam (lr 1e-4, weight decay 1e-4), cosine schedule, gradient clipping 5, **no early stopping**. The validation fold is never used for selection.
 - All patches of a bag are used; features are float16 in memory and float32 in the model.
+- All MIL results so far use the original split (`fold_r0`) only, 1 × 5-fold. The 3 × 5 repeats and LOCO of Section 2 are planned for the final candidates only; until then, MIL-vs-baseline comparisons use the 5 shared folds.
 - Logged per fold: train/val slide BCE and AUC per epoch, validation attention entropy per epoch (W&B and `logs/seed*_fold*/version_0/metrics.csv`), attention and instance probabilities of the validation slides at epochs 1, 5, 10, 20, 30, 40, 50 (for attention stability), checkpoints, OOF predictions with attention entropy, time and peak memory.
 
 ### 8.3 Results so far (1 × 5-fold CV)
 
 | encoder | method | seeds | CV AUC | std (seeds) | OOF AUC | AP | sens@spec95 | bal. acc | F1 | Brier | AUC Radboud | AUC Utrecht | min/fold |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| ResNet-50 | DTFD (MaxMinS, M=4) | 2 of 3 | **0.900 ± 0.026** | 0.001 | 0.890* | **0.898** | 0.652 | 0.778 | 0.710 | 0.129 | 0.883* | 0.903* | 28 |
-| ResNet-50 | gated ABMIL | 3 | 0.873 ± 0.031 | 0.001 | 0.870 | 0.883 | **0.657** | **0.823** | **0.784** | **0.124** | 0.861 | 0.889 | 25 |
-| ResNet-50 | best baseline (mean LR) | 3 | 0.796 ± 0.048 | 0.001 | 0.791 | 0.765 | 0.333 | 0.709 | 0.656 | 0.196 | 0.795 | 0.812 | 0.1 |
-| UNI | DTFD, all 270 slides (`--full`) | 1 | – | – | – | – | – | – | – | – | – | – | 76 (CPU) |
-| UNI | gated ABMIL, DTFD (CV) | | pending | | | | | | | | | | |
+| encoder | method | seeds | CV AUC | std (seeds) | OOF AUC | AP | sens@spec95 | bal. acc | F1 | Brier | AUC Radboud | AUC Utrecht | min/fold |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| UNI | DTFD (MaxMinS, M=4) | 3 | **0.994 ± 0.009** | 0.001 | **0.995** | **0.995** | **0.982** | **0.981** | **0.977** | **0.015** | 0.991 | 1.000 | 7 |
+| UNI | best baseline (mean ⊕ max LR) | 3 | 0.872 ± 0.066 | 0.001 | 0.867 | 0.859 | 0.564 | 0.758 | 0.715 | 0.158 | 0.874 | 0.853 | 0.1 |
+| UNI | gated ABMIL | 3 | 0.989 ± 0.016 | <0.001 | 0.990 | 0.991 | **0.985** | 0.979 | **0.977** | 0.018 | 0.984 | 1.000 | 2 |
+| ResNet-50 | DTFD (MaxMinS, M=4) | 2 of 3 | 0.900 ± 0.026 | 0.001 | 0.890* | 0.898 | 0.652 | 0.778 | 0.710 | 0.129 | 0.883* | 0.903* | 28 |
+| ResNet-50 | gated ABMIL | 3 | 0.873 ± 0.031 | 0.001 | 0.870 | 0.883 | 0.657 | 0.823 | 0.784 | 0.124 | 0.861 | 0.889 | 25 |
+| ResNet-50 | best baseline (mean LR) | 3 | 0.795 ± 0.051 | 0.001 | 0.791 | 0.765 | 0.333 | 0.708 | 0.656 | 0.196 | 0.789 | 0.789 | 0.1 |
 
-CV AUC is mean ± std over the 5 seed-averaged folds. ResNet-50 DTFD comes from the W&B fold tables of seeds 0 and 1; the third seed was stopped by the 12-hour Kaggle limit and is being rerun. \*Mean of the two per-seed OOF values, not the OOF of the seed-averaged predictions. Public AUC of the UNI DTFD full-data model: **1.000**.
+CV AUC is mean ± std over the 5 seed-averaged folds; per-center AUC is computed on the pooled OOF predictions. Baseline rows are recomputed on the same 5 folds (`fold_r0`), so they differ slightly from the 3 × 5 numbers of Section 5. ResNet-50 DTFD comes from the W&B fold tables of seeds 0 and 1; the third seed was stopped by the 12-hour Kaggle limit. Training is reproducible across Kaggle sessions: a rerun of seed 0 on Dec 7 gave the same CV AUC to five decimals (0.89905), and the rerun of seed 1 the same per-fold AUCs. \*Mean of the two per-seed OOF values, not the OOF of the seed-averaged predictions. Fold time depends on where the bags were kept (Section 8.4), so it compares hardware setups more than methods. The UNI DTFD model trained once on all 270 slides (`--full`, 1 seed) scores **1.000** on the public LB.
 
 Findings:
+- **UNI DTFD is close to the CV ceiling.** CV AUC 0.994 ± 0.009; three of five folds are ≥ 0.998 and the hardest fold is 0.978. It beats the best UNI baseline by +0.122 in all 5 folds (paired bootstrap of the OOF difference: +0.128, 95% CI [+0.085, +0.172]; corrected t-test p = 0.067, as 5 folds give the test little power). Sensitivity at 95% specificity goes from 0.56 to 0.98, and the Brier score from 0.158 to 0.015.
 - **Attention MIL beats every pooling baseline on ResNet-50.** ABMIL gains +0.077 CV AUC over the best ResNet-50 baseline and wins all 5 folds (corrected t-test p = 0.023; paired bootstrap over slides of the OOF difference: +0.080, 95% CI [+0.019, +0.141]). Sensitivity at 95% specificity doubles, 0.33 → 0.66, the clinical operating point that pooling handled worst.
-- **ResNet-50 ABMIL reaches the best UNI baseline.** 0.873 vs 0.872 for UNI mean ⊕ max LR. With a good aggregator, the generic encoder catches up with the pathology encoder used with pooling. The encoder-vs-aggregator question needs the UNI MIL runs.
+- **ResNet-50 ABMIL reaches the best UNI baseline.** 0.873 vs 0.872 for UNI mean ⊕ max LR. With a good aggregator, the generic encoder catches up with the pathology encoder used with pooling.
+- **DTFD vs ABMIL depends on the encoder.** On ResNet-50, DTFD gains +0.027 over ABMIL (3/5 folds). On UNI the two tie: +0.005, 3/5 folds, corrected t-test p = 0.46, bootstrap CI [−0.001, +0.015]. With UNI both are at the ceiling (0.99), so there is no room left for the extra pseudo-bag tier to help; DTFD costs 3.5× more time per fold for no measurable gain.
+- **The encoder still matters most.** UNI beats ResNet-50 by +0.116 with ABMIL (5/5 folds, p = 0.011) and by +0.094 with DTFD; UNI DTFD beats the best ResNet-50 model by +0.121 (p = 0.008). The aggregator adds +0.08–0.12 on either encoder, the encoder +0.09–0.12 on either aggregator, but only the encoder takes the task to the ceiling.
 - **DTFD beats ABMIL on ResNet-50** by +0.027 CV AUC (seeds 0 and 1, same folds), winning 3 of 5 folds. That is about the size of the fold std (0.026–0.031), so it is not yet a reliable difference.
 - **Seeds matter little, folds a lot**, as for the baselines: seed std 0.001, fold std 0.03.
 - **The earlier ABMIL implementation (Section 7) scored higher on ResNet-50** (0.902 vs 0.873). It differs in training-fold feature standardisation, random subsets of 8,192 patches per step, lr 2e-4, hidden size 256 and 40 epochs. Standardisation and patch subsets are candidates for the Task 3 modification, each ablated separately.
@@ -317,4 +327,86 @@ Findings:
 
 - The first Kaggle run (Tesla T4) took 25 min per ABMIL fold and 28 min per DTFD fold; peak process memory 8.9 GB (all bags of one encoder in RAM as float16), peak GPU memory 0.5 GB.
 - W&B system metrics showed the GPU idle about 98% of the time while one CPU core was at 100%: the run was bound by copying every bag from RAM to the GPU at each step, not by the model. All bags now go to GPU memory once (~6 GB per encoder); the earlier ABMIL implementation with the same approach needed about 43 s per fold.
+- With all bags in GPU memory, UNI ABMIL takes **2 min per fold** and UNI DTFD **7 min per fold** (peak GPU memory 6.5 GB, peak process memory 2.1–2.3 GB). DTFD's 5 inference splits and two tiers make it 3.5× slower.
+- Training epochs take the same time for both encoders (8 s per epoch for DTFD). ResNet-50 DTFD still needs 30 min per fold because the prediction step after training is slow: Lightning moves the model back to CPU after `fit`, so validation and test predictions run on 2 CPU cores. This takes about 25 min per fold for ResNet-50 and under a minute for UNI; the cause of that difference is not yet known. Moving the model to the GPU before `predict` should remove it.
 - The UNI DTFD full-data model was trained on CPU (no GPU attached): 76 min for one fit.
+
+### 8.5 Optimisation curves
+
+Train (solid) and validation (dashed) slide BCE and AUC per epoch, seed 0, one line per fold. All folds and seeds are in W&B and in `outputs/mil/<encoder>/<method>/logs/`.
+
+![UNI DTFD curves](../outputs/mil/analysis/figures/curves_uni_dtfd.png)
+![UNI ABMIL curves](../outputs/mil/analysis/figures/curves_uni_abmil.png)
+![ResNet-50 ABMIL curves](../outputs/mil/analysis/figures/curves_resnet50_abmil.png)
+![ResNet-50 DTFD curves](../outputs/mil/analysis/figures/curves_resnet50_dtfd.png)
+
+Mean over the 5 folds, seed 0:
+
+| model | epoch | train BCE | val BCE | train AUC | val AUC |
+|---|---|---|---|---|---|
+| UNI ABMIL | 3 | 0.041 | 0.090 | 0.993 | 0.990 |
+| UNI ABMIL | 50 | 0.000 | 0.127 | 1.000 | 0.990 |
+| ResNet-50 DTFD | 6 | 0.675 | 0.671 | 0.520 | 0.727 |
+| ResNet-50 DTFD | 21 | 0.438 | 0.454 | 0.888 | 0.893 |
+| ResNet-50 DTFD | 50 | 0.340 | 0.410 | 0.931 | 0.899 |
+
+- **UNI DTFD converges in 2–3 epochs.** Validation AUC is flat from epoch 3. After that, training BCE goes to 0 while the validation BCE of fold 2 creeps up from 0.11 (epoch 2) to 0.22. The model becomes over-confident, but its ranking (AUC) does not change. 50 epochs are far more than UNI needs, and without early stopping this costs calibration only.
+- **ResNet-50 ABMIL needs 20–30 epochs and is still improving at 50.** Loss stays at 0.68 for 10–20 epochs while the attention is still nearly uniform; then the attention finds the tumour patches and the loss drops. Training AUC is still about 0.93 at epoch 50. The shared budget (lr 1e-4, 50 epochs) under-trains ResNet-50, which likely explains part of the gap to the earlier implementation with lr 2e-4 (0.873 vs 0.902, Section 7).
+- **The aggregator does not change this picture.** UNI ABMIL behaves like UNI DTFD: validation AUC 0.99 at epoch 3, then training BCE goes to 0 and validation BCE rises from 0.09 to 0.13. ResNet-50 DTFD behaves like ResNet-50 ABMIL: a plateau at BCE 0.68 for about 10 epochs, validation AUC flat from epoch 20, training AUC 0.93 at epoch 50. How fast a model learns is set by the encoder, not by the aggregator.
+- **The same budget is not neutral between encoders.** Any "encoder effect" partly includes how fast the aggregator can learn on each feature space.
+
+### 8.6 Error analysis
+
+Errors are counted on the seed-averaged OOF predictions at threshold 0.5. Full tables and Mann-Whitney tests: [`outputs/mil/analysis/analysis.md`](../outputs/mil/analysis/analysis.md).
+
+![UNI DTFD errors](../outputs/mil/analysis/figures/errors_uni_dtfd.png)
+![UNI ABMIL errors](../outputs/mil/analysis/figures/errors_uni_abmil.png)
+![ResNet-50 ABMIL errors](../outputs/mil/analysis/figures/errors_resnet50_abmil.png)
+![ResNet-50 DTFD errors](../outputs/mil/analysis/figures/errors_resnet50_dtfd.png)
+
+| model | FN | FP | errors by center |
+|---|---|---|---|
+| UNI DTFD | 2 | 2 | all 4 Radboud |
+| UNI ABMIL | 4 | 1 | all 5 Radboud |
+| ResNet-50 DTFD (seed 0 only) | 45 | 5 | 35 Radboud, 15 Utrecht |
+| ResNet-50 ABMIL | 37 | 5 | 29 Radboud, 13 Utrecht |
+
+Normalised attention entropy, median on tumour vs normal slides: UNI DTFD 0.52 vs 0.90, UNI ABMIL 0.52 vs 0.95, ResNet-50 DTFD 0.55 vs 0.72. Mann-Whitney p-values for entropy: FP vs TN 0.0006 (UNI DTFD), 0.013 (UNI ABMIL), 0.039 (ResNet-50 DTFD), 5·10⁻⁸ (ResNet-50 ABMIL); FN vs TP 0.45, 0.0017, 2·10⁻⁹, 10⁻¹⁵.
+
+UNI DTFD's four errors (UNI ABMIL: slide_1687 FP with 75% of its attention on one patch, and FNs slide_3471, slide_6278, slide_6435, slide_9066):
+
+| slide | label | center | patches | prediction | attention entropy | max attention |
+|---|---|---|---|---|---|---|
+| slide_1687 | normal | Radboud | 4,401 | 0.99 | 0.52 | 0.25 |
+| slide_5582 | normal | Radboud | 6,768 | 0.54 | 0.50 | 0.24 |
+| slide_6278 | tumour | Radboud | 4,866 | 0.00 | 0.97 | 0.02 |
+| slide_9211 | tumour | Radboud | 3,017 | 0.11 | 0.43 | 0.14 |
+
+- **Attention entropy separates the classes.** On a tumour slide the model concentrates on a few patches, on a normal slide it spreads out. The gap is much larger with UNI (0.52 vs 0.90–0.95) than with ResNet-50 (0.55 vs 0.72).
+- **False positives concentrate attention like true positives.** For all four models, FPs have lower entropy than TNs (p from 5·10⁻⁸ to 0.04). The model found a small region it reads as tumour; slide_1687 puts 25% of its attention on one patch. The heat-maps will show what those regions are (pending).
+- **False negatives look like normal slides.** slide_6278 has entropy 0.97, almost uniform attention: the model found nothing. For ResNet-50 ABMIL, FNs have far more diffuse attention than TPs (median 0.73–0.87 vs 0.26–0.39, p = 10⁻¹⁵) and smaller bags (p = 0.03). These are most likely small metastases that the features or the attention miss.
+- **The same slides are hard for different models.** slide_1687 (FP) and slide_6278 (FN) are errors of UNI DTFD, UNI ABMIL and the earlier UNI ABMIL (Section 7). UNI ABMIL is even more sure about slide_1687 (prediction 1.00, 75% of the attention on one patch). Three models with two aggregators fail on the same slides, which points to the slides (tiny or atypical tumour, possible label noise) rather than to the method.
+- **ResNet-50 errs mostly by missing tumours.** 37 FN vs 5 FP for ABMIL and 45 vs 5 for DTFD at threshold 0.5, so its probabilities are shifted low; sensitivity, not specificity, is its weakness. UNI DTFD's errors are balanced.
+- **No Utrecht errors with UNI.** UNI DTFD has OOF AUC 1.000 on Utrecht and 0.991 on Radboud. This holds for train-distribution Utrecht slides only; the shifted Utrecht test slides (Section 4.3) are not covered by CV.
+
+### 8.7 Attention stability
+
+From the attention of the validation slides saved at epochs 1, 5, 10, 20, 30, 40 and 50 (top-k = top 1% of patches, at least 10). Across seeds: the final attention of the three seeds on the same fold.
+
+![attention stability](../outputs/mil/analysis/figures/stability_uni.png)
+
+| model | Spearman, epoch 1 vs 50 | top-1% overlap, epoch 1 vs 50 | Spearman between seeds | top-1% overlap between seeds |
+|---|---|---|---|---|
+| UNI DTFD | 0.52 | 0.31 | 0.76 | 0.53 |
+| UNI ABMIL | 0.55 | 0.28 | 0.82 | 0.56 |
+| ResNet-50 DTFD | 0.30 | 0.10 | 0.98 | 0.91 |
+
+ResNet-50 DTFD seed pairs use seeds 0 and 1 on folds 0–3 (the fold-4 attention of seed 1 was not saved).
+
+![attention stability, ResNet-50](../outputs/mil/analysis/figures/stability_resnet50.png)
+
+- **Attention keeps moving after the prediction has settled.** Validation AUC is flat from epoch 3 (Section 8.5), but the attention keeps changing until about epoch 40: top-1% overlap with the final epoch is 0.58 at epoch 10 and 0.73 at epoch 20. The model's decision is stable long before its explanation is.
+- **Seeds agree on the ranking but only half on the top patches.** Three seeds give the same predictions (seed std 0.001), yet only about half of their top-1% patches overlap. The top-attended patches are therefore one of several equally good explanations, not *the* tumour: attention is a weak, unstable localiser, which the weak-segmentation check on annotated slides has to quantify.
+- **ABMIL attention settles faster than DTFD attention on UNI.** Top-1% overlap with the final epoch is 0.71 at epoch 5 for ABMIL vs 0.49 for DTFD. DTFD trains on random pseudo-bags, so each step sees a different part of the slide, which keeps moving the attention.
+- **ResNet-50 attention starts from scratch but ends the same in every seed.** At epoch 1 it is almost unrelated to the final one (overlap 0.10), and it settles around epoch 20, when the loss leaves its plateau (Section 8.5). Yet two seeds share 91% of their top-1% patches, against about 55% for UNI. A likely reason: with ResNet-50, only a few patches stand out in feature space, so every seed finds the same ones; with UNI, many tumour patches are equally clear and the choice between them is arbitrary. Stable attention is therefore not the same as better attention: the less stable UNI models are far more accurate.
+- ResNet-50 ABMIL stability is missing: its attention files from the first Kaggle run were lost and the run is not repeated.

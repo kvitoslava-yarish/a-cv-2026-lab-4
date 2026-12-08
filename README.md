@@ -2,6 +2,8 @@
 
 Slide-level metastasis classification from frozen ResNet-50 / UNI patch features.
 
+Report with all results: [eda/REPORT.md](eda/REPORT.md).
+
 ## Layout
 
 ```
